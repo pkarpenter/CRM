@@ -1,0 +1,139 @@
+"""
+Purchase Module — Database Models
+"""
+
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, Index
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.database import Base, SoftDeleteMixin, AuditMixin
+
+
+class PurchaseRequirement(Base, SoftDeleteMixin, AuditMixin):
+    """Purchase requirement generated from BOM shortage."""
+    __tablename__ = "purchase_requirements"
+
+    sales_order_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("sales_orders.id"), nullable=False, index=True,
+    )
+    bom_header_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("bom_headers.id"), nullable=True,
+    )
+    status: Mapped[str] = mapped_column(String(50), default="OPEN", nullable=False, index=True)
+    remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    items: Mapped[list["PurchaseRequirementItem"]] = relationship(
+        "PurchaseRequirementItem", back_populates="requirement", lazy="selectin",
+    )
+
+
+class PurchaseRequirementItem(Base):
+    """Purchase requirement line item."""
+    __tablename__ = "purchase_requirement_items"
+
+    requirement_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("purchase_requirements.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    material_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("materials.id"), nullable=False,
+    )
+    required_quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    unit: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    requirement: Mapped["PurchaseRequirement"] = relationship("PurchaseRequirement", back_populates="items")
+    material: Mapped["Material"] = relationship("Material", lazy="selectin")
+
+
+class PurchaseOrder(Base, SoftDeleteMixin, AuditMixin):
+    """Purchase order to supplier."""
+    __tablename__ = "purchase_orders"
+    __table_args__ = (    )
+
+    po_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    sequence_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    supplier_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("suppliers.id"), nullable=False, index=True,
+    )
+    requirement_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("purchase_requirements.id"), nullable=True,
+    )
+    sales_order_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("sales_orders.id"), nullable=True, index=True,
+    )
+    status: Mapped[str] = mapped_column(String(50), default="PO_PENDING", nullable=False, index=True)
+    order_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expected_delivery_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    total_amount: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    currency: Mapped[str] = mapped_column(String(10), default="INR", nullable=False)
+    payment_terms: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    items: Mapped[list["PurchaseOrderItem"]] = relationship("PurchaseOrderItem", back_populates="purchase_order", lazy="selectin")
+    status_history: Mapped[list["PurchaseOrderStatusHistory"]] = relationship(
+        "PurchaseOrderStatusHistory", back_populates="purchase_order", lazy="noload",
+    )
+    supplier: Mapped["Supplier"] = relationship("Supplier", lazy="selectin")
+
+
+class PurchaseOrderItem(Base):
+    """Purchase order line item."""
+    __tablename__ = "purchase_order_items"
+
+    purchase_order_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    material_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("materials.id"), nullable=False,
+    )
+    quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    unit: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    unit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    total_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    received_quantity: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    purchase_order: Mapped["PurchaseOrder"] = relationship("PurchaseOrder", back_populates="items")
+    material: Mapped["Material"] = relationship("Material", lazy="selectin")
+
+
+class PurchaseOrderStatusHistory(Base):
+    """Every status transition for a purchase order is recorded."""
+    __tablename__ = "purchase_order_status_historys"
+
+    purchase_order_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    from_status: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    to_status: Mapped[str] = mapped_column(String(50), nullable=False)
+    changed_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    purchase_order: Mapped["PurchaseOrder"] = relationship("PurchaseOrder", back_populates="status_history")
+
+
+class SupplierQuotation(Base, AuditMixin):
+    """Supplier quotation for RFQ."""
+    __tablename__ = "supplier_quotations"
+
+    requirement_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("purchase_requirements.id"), nullable=True,
+    )
+    supplier_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("suppliers.id"), nullable=False,
+    )
+    material_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("materials.id"), nullable=False,
+    )
+    quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+    total_price: Mapped[float] = mapped_column(Float, nullable=False)
+    delivery_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    validity_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="RECEIVED", nullable=False)
+    remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    supplier: Mapped["Supplier"] = relationship("Supplier", lazy="selectin")

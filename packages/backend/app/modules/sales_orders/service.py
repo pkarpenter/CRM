@@ -1,0 +1,163 @@
+"""
+Sales Orders Module — Service Layer
+"""
+
+from datetime import datetime, timezone
+from typing import Optional
+from uuid import uuid4
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.constants import OrderStatus, TaskType
+from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.modules.customers.repository import CustomerRepository
+from app.modules.sales_orders.models import SalesOrder, SalesOrderItem
+from app.modules.sales_orders.repository import SalesOrderRepository
+from app.modules.sales_orders.schemas import (
+    SalesOrderCreate,
+    SalesOrderItemCreate,
+    SalesOrderTransitionRequest,
+    SalesOrderUpdate,
+)
+from app.modules.tasks.models import Task
+from app.modules.tasks.repository import TaskRepository
+from app.workflow.engine import WorkflowEngine
+
+
+class SalesOrderService:
+    def __init__(self, db: AsyncSession):
+        self.db = db
+        self.repo = SalesOrderRepository(db)
+        self.customer_repo = CustomerRepository(db)
+        self.task_repo = TaskRepository(db)
+        self.workflow_engine = WorkflowEngine(db)
+
+    async def get_order(self, order_id: str, load_items: bool = True) -> SalesOrder:
+        order = await self.repo.get_by_id(order_id, load_items=load_items)
+        if not order:
+            raise NotFoundError("Sales order not found")
+        return order
+
+    async def list_orders(
+        self,
+        page: int = 1,
+        page_size: int = 20,
+        customer_id: Optional[str] = None,
+        status: Optional[str] = None,
+        priority: Optional[str] = None,
+        search: Optional[str] = None,
+        date_from: Optional[datetime] = None,
+        date_to: Optional[datetime] = None,
+    ) -> tuple[list[SalesOrder], int]:
+        offset = (page - 1) * page_size
+        return await self.repo.list_orders(
+            offset=offset,
+            limit=page_size,
+            customer_id=customer_id,
+            status=status,
+            priority=priority,
+            search=search,
+            date_from=date_from,
+            date_to=date_to,
+        )
+
+    async def create_order(self, data: SalesOrderCreate, created_by: str) -> SalesOrder:
+        customer = await self.customer_repo.get_by_id(data.customer_id)
+        if not customer:
+            raise NotFoundError("Customer not found")
+
+        now = datetime.now(timezone.utc)
+        year = now.year
+        seq = await self.repo.get_next_sequence(year)
+        order_number = f"SO-{year}-{seq:04d}"
+
+        order = SalesOrder(
+            id=str(uuid4()),
+            order_number=order_number,
+            sequence_number=seq,
+            customer_id=data.customer_id,
+            title=data.title,
+            description=data.description,
+            specifications=data.specifications,
+            priority=data.priority,
+            original_delivery_date=data.original_delivery_date,
+            order_date=data.order_date or now,
+            quantity=data.quantity,
+            total_amount=data.total_amount,
+            currency=data.currency,
+            customer_po_number=data.customer_po_number,
+            remarks=data.remarks,
+            status=OrderStatus.DRAFT,
+            created_by=created_by,
+        )
+        await self.repo.create(order)
+
+        # Add line items
+        for idx, it in enumerate(data.items, start=1):
+            line_item = SalesOrderItem(
+                id=str(uuid4()),
+                sales_order_id=order.id,
+                item_number=it.item_number or idx,
+                description=it.description,
+                quantity=it.quantity,
+                unit=it.unit,
+                unit_price=it.unit_price,
+                total_price=it.total_price,
+                specifications=it.specifications,
+                remarks=it.remarks,
+            )
+            await self.repo.add_item(line_item)
+
+        await self.db.commit()
+        return await self.get_order(order.id)
+
+    async def update_order(self, order_id: str, data: SalesOrderUpdate, updated_by: str) -> SalesOrder:
+        order = await self.get_order(order_id)
+        for k, v in data.model_dump(exclude_unset=True).items():
+            setattr(order, k, v)
+        order.updated_by = updated_by
+        await self.db.commit()
+        return await self.get_order(order.id)
+
+    async def transition_order(
+        self,
+        order_id: str,
+        data: SalesOrderTransitionRequest,
+        user: Any,
+    ) -> SalesOrder:
+        order = await self.get_order(order_id)
+        
+        # Execute workflow transition
+        event = await self.workflow_engine.transition(
+            entity_type="sales_order",
+            entity_id=order.id,
+            from_status=order.status,
+            to_status=data.to_state,
+            user=user,
+            remarks=data.remarks,
+            extra_data=data.metadata,
+        )
+
+        order.status = data.to_state
+        order.updated_by = user.id
+
+        # Lifecycle automation triggers
+        now = datetime.now(timezone.utc)
+        if data.to_state == OrderStatus.CONFIRMED:
+            order.confirmed_at = now
+            # Automatically spawn Design Task
+            design_task = Task(
+                id=str(uuid4()),
+                sales_order_id=order.id,
+                task_type=TaskType.DESIGN,
+                stage="DESIGN",
+                priority=order.priority,
+                title=f"Design Drafting for {order.order_number}",
+                allowed_days=3,
+                created_by=user.id,
+            )
+            await self.task_repo.create(design_task)
+        elif data.to_state == OrderStatus.COMPLETED:
+            order.completed_at = now
+
+        await self.db.commit()
+        return await self.get_order(order.id)

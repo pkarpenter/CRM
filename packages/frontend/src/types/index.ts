@@ -1,0 +1,249 @@
+export type OrderStatus =
+  | "DRAFT"
+  | "CONFIRMED"
+  | "IN_PLANNING"
+  | "IN_PRODUCTION"
+  | "READY_FOR_DISPATCH"
+  | "DISPATCHED"
+  | "DELIVERED"
+  | "COMPLETED"
+  | "HOLD"
+  | "CANCELLED";
+
+export type Priority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+
+export type TaskStatus =
+  | "PENDING"
+  | "ASSIGNED"
+  | "IN_PROGRESS"
+  | "ON_HOLD"
+  | "COMPLETED"
+  | "CANCELLED";
+
+export interface UserRole {
+  id: string;
+  name: string;
+  display_name: string;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  department_id?: string | null;
+  department_name?: string | null;
+  is_active: boolean;
+  is_superadmin: boolean;
+  roles: UserRole[];
+  permissions: string[];
+  theme_mode: "light" | "dark" | "system";
+  theme_accent: "indigo" | "emerald" | "blue" | "violet" | "rose" | "amber" | "slate";
+}
+
+export interface Customer {
+  id: string;
+  code: string;
+  company_name: string;
+  contact_person?: string;
+  email?: string;
+  phone?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface SalesOrderItem {
+  id: string;
+  sales_order_id: string;
+  item_number: number;
+  description: string;
+  quantity: number;
+  unit_price: number;
+  total_price: number;
+  unit?: string;
+}
+
+export interface SalesOrder {
+  id: string;
+  order_number: string;
+  customer_id: string;
+  customer_name?: string;
+  title: string;
+  status: OrderStatus;
+  priority: Priority;
+  current_stage?: string;
+  total_amount: number;
+  quantity: number;
+  original_delivery_date: string;
+  current_delivery_date?: string;
+  revision_count: number;
+  created_at: string;
+  updated_at: string;
+  items?: SalesOrderItem[];
+}
+
+export interface Task {
+  id: string;
+  sales_order_id: string;
+  sales_order_number?: string;
+  department_id?: string;
+  department_name?: string;
+  task_type: string;
+  stage?: string;
+  title?: string;
+  priority: Priority;
+  status: TaskStatus;
+  allowed_days: number;
+  created_at: string;
+  target_date?: string;
+  assigned_to?: string;
+  assigned_to_name?: string;
+  hold_reason?: string;
+}
+
+export interface DrawingRevision {
+  id: string;
+  drawing_id: string;
+  revision_number: number;
+  file_name?: string;
+  file_url?: string;
+  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
+  comments?: string;
+  created_at: string;
+}
+
+export interface Drawing {
+  id: string;
+  sales_order_id: string;
+  drawing_number: string;
+  title: string;
+  current_revision_number: number;
+  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
+  created_at: string;
+  revisions: DrawingRevision[];
+}
+
+export interface BOMItem {
+  id: string;
+  bom_id: string;
+  item_number: number;
+  material_id: string;
+  material_code?: string;
+  material_name?: string;
+  required_quantity: number;
+  unit: string;
+  unit_cost?: number;
+  total_cost?: number;
+  stock_status?: "AVAILABLE" | "SHORTAGE";
+  on_hand?: number;
+}
+
+export interface BOM {
+  id: string;
+  sales_order_id: string;
+  bom_number: string;
+  status: string;
+  has_shortage: boolean;
+  total_cost: number;
+  created_at: string;
+  items: BOMItem[];
+}
+
+export interface StockSummary {
+  material_id: string;
+  material_code: string;
+  material_name: string;
+  unit: string;
+  on_hand: number;
+  reserved: number;
+  available: number;
+  minimum_stock: number;
+  is_low_stock: boolean;
+}
+
+export interface PurchaseRequest {
+  id: string;
+  pr_number: string;
+  sales_order_id?: string;
+  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "PO_CREATED" | "CANCELLED";
+  required_by_date?: string;
+  created_at: string;
+  items_count: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  po_number: string;
+  supplier_id: string;
+  supplier_name?: string;
+  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "SENT" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CANCELLED";
+  total_amount: number;
+  expected_delivery_date?: string;
+  created_at: string;
+}
+
+export interface ProductionJob {
+  id: string;
+  job_number: string;
+  sales_order_id: string;
+  sales_order_number?: string;
+  status: "PLANNED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETED" | "CANCELLED";
+  current_stage: string;
+  quantity: number;
+  completed_quantity: number;
+  started_at?: string;
+  completed_at?: string;
+}
+
+export interface QCInspection {
+  id: string;
+  inspection_number: string;
+  production_job_id?: string;
+  sales_order_id: string;
+  result: "PENDING" | "APPROVED" | "REJECTED" | "REWORK_REQUIRED";
+  overall_remarks?: string;
+  inspected_by_name?: string;
+  created_at: string;
+}
+
+export interface Dispatch {
+  id: string;
+  dispatch_number: string;
+  sales_order_id: string;
+  sales_order_number?: string;
+  status: "PENDING" | "PACKED" | "DISPATCHED" | "DELIVERED";
+  total_packages?: number;
+  transporter_name?: string;
+  vehicle_number?: string;
+  tracking_number?: string;
+  received_by?: string;
+  dispatched_at?: string;
+  delivered_at?: string;
+  created_at: string;
+}
+
+export interface Notification {
+  id: string;
+  title: string;
+  message: string;
+  notification_type: "INFO" | "WARNING" | "CRITICAL" | "SUCCESS";
+  is_read: boolean;
+  link_url?: string;
+  created_at: string;
+}
+
+export interface ControlTowerData {
+  total_active_orders: number;
+  critical_delayed_orders: number;
+  orders_on_hold: number;
+  orders_by_status: Record<string, number>;
+  orders_by_priority: Record<string, number>;
+  department_workload: Record<string, number>;
+  shortage_bom_count: number;
+  low_stock_materials_count: number;
+  pipeline_value: number;
+}
