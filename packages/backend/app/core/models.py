@@ -18,7 +18,7 @@ from app.modules.auth.models import (
 )
 from app.modules.bom.models import BOMHeader, BOMItem
 from app.modules.customers.models import Customer
-from app.modules.design.models import DesignTask, Drawing, DrawingApproval, DrawingRevision
+from app.modules.design.models import DesignDocument, DesignTask, Drawing, DrawingApproval, DrawingRevision
 from app.modules.dispatch.models import Dispatch, DispatchDocument
 from app.modules.inventory.models import (
     MaterialIssue,
@@ -72,6 +72,7 @@ __all__ = [
     "BOMHeader",
     "BOMItem",
     "Customer",
+    "DesignDocument",
     "DesignTask",
     "Drawing",
     "DrawingApproval",

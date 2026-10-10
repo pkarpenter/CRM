@@ -25,11 +25,20 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifecycle events: startup and shutdown."""
     logger.info("app_starting", app_name=settings.APP_NAME, env=settings.ENVIRONMENT)
     try:
+        # Test database connection
+        from sqlalchemy import text
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+
+        print("\n\033[1;32m✔ Connected to the database\033[0m\n", flush=True)
+        logger.info("database_connected", message="✔ Connected to the database")
+
         # Auto-create tables in development / test environments if needed
         if settings.is_development:
             await create_all_tables()
             logger.info("database_tables_verified")
     except Exception as e:
+        print(f"\n\033[1;31m✖ Failed to connect to the database: {e}\033[0m\n", flush=True)
         logger.warning("database_initialization_warning", error=str(e))
 
     yield

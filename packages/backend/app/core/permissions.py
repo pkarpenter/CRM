@@ -270,6 +270,8 @@ class Permissions:
 
     DESIGN_VIEW = Permission.DESIGN_READ.value
     DESIGN_CREATE = Permission.DESIGN_CREATE.value
+    DESIGN_EDIT = Permission.DESIGN_UPDATE.value
+    DESIGN_DELETE = Permission.DESIGN_UPDATE.value
     DESIGN_CREATE_REVISION = Permission.DESIGN_UPDATE.value
     DESIGN_APPROVE = Permission.DESIGN_APPROVE.value
 

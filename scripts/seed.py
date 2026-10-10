@@ -14,8 +14,16 @@ Seeds:
 """
 
 import asyncio
+import os
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from uuid import uuid4
+
+# Ensure packages/backend is in sys.path
+backend_dir = Path(__file__).resolve().parent.parent / "packages" / "backend"
+if str(backend_dir) not in sys.path:
+    sys.path.insert(0, str(backend_dir))
 
 import structlog
 from sqlalchemy import select
@@ -146,17 +154,22 @@ async def seed_database() -> None:
         await db.commit()
 
         # 4. Superadmin User
+        from app.core.config import get_settings
+        settings = get_settings()
+        admin_email = settings.ADMIN_EMAIL
+        admin_pass = settings.ADMIN_PASSWORD
+
         superadmin = (
-            await db.execute(select(User).where(User.email == "admin@crm.internal"))
+            await db.execute(select(User).where(User.email == admin_email))
         ).scalar_one_or_none()
 
         if not superadmin:
             superadmin = User(
                 id=str(uuid4()),
-                email="admin@crm.internal",
-                password_hash=hash_password("Admin@123456"),
-                first_name="Super",
-                last_name="Admin",
+                email=admin_email,
+                password_hash=hash_password(admin_pass),
+                first_name=settings.ADMIN_FIRST_NAME,
+                last_name=settings.ADMIN_LAST_NAME,
                 is_active=True,
                 is_superadmin=True,
                 department_id=existing_depts.get("Sales").id if "Sales" in existing_depts else None,
@@ -175,7 +188,12 @@ async def seed_database() -> None:
                     )
                 )
             await db.commit()
-            logger.info("created_superadmin_user", email="admin@crm.internal")
+            logger.info("created_superadmin_user", email=admin_email)
+        else:
+            # Sync password with .env if updated
+            superadmin.password_hash = hash_password(admin_pass)
+            await db.commit()
+            logger.info("updated_superadmin_password_from_env", email=admin_email)
 
         # 5. Units
         existing_units = {u.name: u for u in (await db.execute(select(Unit))).scalars().all()}

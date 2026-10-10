@@ -33,8 +33,8 @@ class SalesOrderItemResponse(SalesOrderItemBase):
 
 
 class SalesOrderBase(BaseModel):
-    customer_id: str
-    title: str = Field(..., min_length=2, max_length=500)
+    customer_id: Optional[str] = None
+    title: str = Field(..., min_length=1, max_length=500)
     description: Optional[str] = None
     specifications: Optional[str] = None
     priority: str = Field(default="MEDIUM", pattern="^(LOW|MEDIUM|HIGH|URGENT)$")
@@ -44,10 +44,15 @@ class SalesOrderBase(BaseModel):
     total_amount: Optional[float] = None
     currency: str = "INR"
     customer_po_number: Optional[str] = None
+    sales_person: Optional[str] = None
     remarks: Optional[str] = None
 
 
 class SalesOrderCreate(SalesOrderBase):
+    customer_name: Optional[str] = None
+    customer_contact: Optional[str] = None
+    order_number: Optional[str] = None
+    status: Optional[str] = "CONFIRMED"
     items: list[SalesOrderItemCreate] = []
 
 
@@ -56,10 +61,16 @@ class SalesOrderUpdate(BaseModel):
     description: Optional[str] = None
     specifications: Optional[str] = None
     priority: Optional[str] = None
+    status: Optional[str] = None
+    original_delivery_date: Optional[datetime] = None
     revised_delivery_date: Optional[datetime] = None
+    quantity: Optional[int] = None
     total_amount: Optional[float] = None
     customer_po_number: Optional[str] = None
+    sales_person: Optional[str] = None
     remarks: Optional[str] = None
+    customer_name: Optional[str] = None
+    customer_contact: Optional[str] = None
 
 
 class SalesOrderTransitionRequest(BaseModel):
@@ -72,6 +83,8 @@ class SalesOrderResponse(SalesOrderBase):
     id: str
     order_number: str
     status: str
+    customer_name: Optional[str] = None
+    customer_contact: Optional[str] = None
     revised_delivery_date: Optional[datetime] = None
     confirmed_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None

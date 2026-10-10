@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import Image from "next/image";
+import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { useAuth, DEMO_PERSONAS } from "@/context/AuthContext";
 import {
@@ -24,6 +25,7 @@ import {
   ShieldAlert,
   UserCheck,
   Building2,
+  LogOut,
 } from "lucide-react";
 
 interface NavItem {
@@ -41,7 +43,8 @@ interface NavSection {
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { user, switchPersona } = useAuth();
+  const router = useRouter();
+  const { user, switchPersona, logout } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [showPersonaMenu, setShowPersonaMenu] = useState(false);
 
@@ -51,7 +54,7 @@ export function Sidebar() {
       items: [
         {
           label: "Executive Dashboard",
-          href: "/",
+          href: "/dashboard",
           icon: LayoutDashboard,
         },
       ],
@@ -149,22 +152,22 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "relative flex flex-col h-screen bg-slate-950 border-r border-slate-800/80 transition-all duration-300 z-30 select-none",
+        "relative flex flex-col h-screen bg-black border-r border-zinc-800 transition-all duration-300 z-30 select-none",
         collapsed ? "w-20" : "w-72"
       )}
     >
       {/* Brand Header */}
-      <div className="flex items-center justify-between px-5 h-16 border-b border-slate-800/80">
+      <div className="flex items-center justify-between px-5 h-16 border-b border-zinc-800">
         <Link href="/" className="flex items-center gap-3 overflow-hidden">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-violet-500 flex items-center justify-center shadow-[0_0_15px_rgba(99,102,241,0.4)] flex-shrink-0">
-            <Building2 className="w-5 h-5 text-white stroke-[2.5]" />
+          <div className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-700/80 flex items-center justify-center shadow-md flex-shrink-0 p-1.5">
+            <Image src="/logo.png" alt="ForgeCraft CRM" width={24} height={24} className="object-contain rounded-md" priority />
           </div>
           {!collapsed && (
             <div className="flex flex-col">
-              <span className="font-extrabold text-sm tracking-wider text-slate-100 uppercase">
-                ForgeCraft<span className="text-indigo-400">CRM</span>
+              <span className="font-extrabold text-sm tracking-wider text-zinc-100 uppercase">
+                ForgeCraft<span className="text-zinc-400">CRM</span>
               </span>
-              <span className="text-[10px] text-slate-400 tracking-tight font-medium">
+              <span className="text-[10px] text-zinc-400 tracking-tight font-medium">
                 Enterprise Manufacturing
               </span>
             </div>
@@ -172,7 +175,7 @@ export function Sidebar() {
         </Link>
         <button
           onClick={() => setCollapsed(!collapsed)}
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/80 transition-colors"
+          className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 transition-colors"
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
           {collapsed ? (
@@ -188,7 +191,7 @@ export function Sidebar() {
         {navigationSections.map((sec) => (
           <div key={sec.title} className="space-y-1">
             {!collapsed && (
-              <h4 className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <h4 className="px-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                 {sec.title}
               </h4>
             )}
@@ -196,8 +199,8 @@ export function Sidebar() {
               {sec.items.map((item) => {
                 const Icon = item.icon;
                 const isActive =
-                  item.href === "/"
-                    ? pathname === "/"
+                  item.href === "/dashboard"
+                    ? pathname === "/dashboard"
                     : pathname.startsWith(item.href);
 
                 return (
@@ -208,14 +211,14 @@ export function Sidebar() {
                     className={cn(
                       "flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-all group relative",
                       isActive
-                        ? "bg-indigo-600/15 text-indigo-400 border border-indigo-500/30 shadow-[0_0_12px_rgba(99,102,241,0.15)]"
-                        : "text-slate-400 hover:text-slate-200 hover:bg-slate-900 border border-transparent"
+                        ? "bg-zinc-900 text-white border border-zinc-700 shadow-sm"
+                        : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/60 border border-transparent"
                     )}
                   >
                     <Icon
                       className={cn(
                         "w-4 h-4 flex-shrink-0 transition-transform duration-200 group-hover:scale-110",
-                        isActive ? "text-indigo-400" : "text-slate-400"
+                        isActive ? "text-emerald-400" : "text-zinc-400"
                       )}
                     />
                     {!collapsed && (
@@ -230,7 +233,7 @@ export function Sidebar() {
                             ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
                             : item.badgeVariant === "warning"
                             ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
-                            : "bg-slate-800 text-slate-300 border-slate-700"
+                            : "bg-zinc-800 text-zinc-300 border-zinc-700"
                         )}
                       >
                         {item.badge}
@@ -245,27 +248,27 @@ export function Sidebar() {
       </div>
 
       {/* User Persona & Role Selector */}
-      <div className="p-3 border-t border-slate-800/80 bg-slate-950/80 relative">
+      <div className="p-3 border-t border-zinc-800 bg-black relative">
         <div
           onClick={() => setShowPersonaMenu(!showPersonaMenu)}
           className={cn(
-            "flex items-center gap-3 p-2 rounded-xl cursor-pointer hover:bg-slate-900/90 transition-all border border-slate-800/60",
-            showPersonaMenu && "ring-2 ring-indigo-500/40"
+            "flex items-center gap-3 p-2 rounded-xl cursor-pointer hover:bg-zinc-900 transition-all border border-zinc-800",
+            showPersonaMenu && "ring-2 ring-zinc-600"
           )}
         >
-          <div className="w-8 h-8 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 flex items-center justify-center font-bold text-xs flex-shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-zinc-900 text-zinc-200 border border-zinc-700 flex items-center justify-center font-bold text-xs flex-shrink-0">
             {user?.first_name?.[0]}
             {user?.last_name?.[0]}
           </div>
 
           {!collapsed && (
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-slate-200 truncate">
+              <p className="text-xs font-semibold text-zinc-200 truncate">
                 {user?.full_name}
               </p>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                <span className="text-[10px] text-slate-400 truncate">
+                <span className="text-[10px] text-zinc-400 truncate">
                   {user?.roles?.[0]?.display_name || "Operator"}
                 </span>
               </div>
@@ -273,18 +276,18 @@ export function Sidebar() {
           )}
 
           {!collapsed && (
-            <UserCheck className="w-4 h-4 text-slate-400 hover:text-indigo-400" />
+            <UserCheck className="w-4 h-4 text-zinc-400 hover:text-white" />
           )}
         </div>
 
         {/* Persona Quick-Switch Dropdown */}
         {showPersonaMenu && (
-          <div className="absolute bottom-16 left-3 right-3 bg-slate-900 border border-slate-700 rounded-2xl p-2 shadow-2xl z-50 animate-in fade-in slide-in-from-bottom-2">
-            <div className="px-2 py-1.5 border-b border-slate-800 flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="absolute bottom-28 left-3 right-3 bg-zinc-900 border border-zinc-700 rounded-2xl p-2 shadow-2xl z-50 animate-in fade-in slide-in-from-bottom-2">
+            <div className="px-2 py-1.5 border-b border-zinc-800 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
                 Switch Role Persona
               </span>
-              <span className="text-[10px] bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 rounded">
+              <span className="text-[10px] bg-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded border border-zinc-700">
                 Instant Mock
               </span>
             </div>
@@ -299,15 +302,15 @@ export function Sidebar() {
                   className={cn(
                     "w-full text-left px-2.5 py-2 rounded-xl text-xs flex flex-col transition-colors",
                     user?.email === p.email
-                      ? "bg-indigo-600 text-white font-semibold"
-                      : "hover:bg-slate-800 text-slate-300"
+                      ? "bg-zinc-800 text-white font-semibold"
+                      : "hover:bg-zinc-800/60 text-zinc-300"
                   )}
                 >
                   <span className="text-xs">{p.label}</span>
                   <span
                     className={cn(
                       "text-[10px]",
-                      user?.email === p.email ? "text-indigo-200" : "text-slate-500"
+                      user?.email === p.email ? "text-zinc-400" : "text-zinc-500"
                     )}
                   >
                     {p.user.department_name}
@@ -317,6 +320,25 @@ export function Sidebar() {
             </div>
           </div>
         )}
+
+        {/* Logout Button in Left Bottom */}
+        <div className="mt-2.5 pt-2 border-t border-slate-800/80">
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              router.push("/login");
+            }}
+            title={collapsed ? "Logout" : undefined}
+            className={cn(
+              "w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:text-white hover:bg-rose-600/20 border border-rose-500/20 hover:border-rose-500/50 transition-all group shadow-sm",
+              collapsed && "justify-center px-1.5"
+            )}
+          >
+            <LogOut className="w-4 h-4 text-rose-400 group-hover:scale-110 group-hover:text-rose-300 transition-transform flex-shrink-0" />
+            {!collapsed && <span>Logout Account</span>}
+          </button>
+        </div>
       </div>
     </aside>
   );

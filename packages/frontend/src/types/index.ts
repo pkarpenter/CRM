@@ -72,14 +72,24 @@ export interface SalesOrder {
   order_number: string;
   customer_id: string;
   customer_name?: string;
+  customer_contact?: string;
+  po_number?: string;
+  po_date?: string;
+  order_date?: string;
   title: string;
+  product_description?: string;
   status: OrderStatus;
   priority: Priority;
   current_stage?: string;
   total_amount: number;
   quantity: number;
+  unit?: string;
   original_delivery_date: string;
   current_delivery_date?: string;
+  required_delivery_date?: string;
+  sales_person?: string;
+  special_instructions?: string;
+  attachment_name?: string;
   revision_count: number;
   created_at: string;
   updated_at: string;
@@ -105,26 +115,88 @@ export interface Task {
   hold_reason?: string;
 }
 
+export type DrawingStatus =
+  | "Pending"
+  | "Under Preparation"
+  | "Submitted for Approval"
+  | "Revision Required"
+  | "Approved";
+
+export type DesignDocType =
+  | "GA Drawing"
+  | "Fabrication Drawing"
+  | "Customer Drawing"
+  | "Technical Documents"
+  | "Revised Drawings";
+
+export interface DesignDocument {
+  id: string;
+  drawing_id: string;
+  doc_type: DesignDocType | string;
+  file_name: string;
+  file_url?: string;
+  file_size?: number;
+  file_type?: string;
+  revision?: string;
+  notes?: string;
+  uploaded_by?: string;
+  uploaded_at: string;
+}
+
 export interface DrawingRevision {
   id: string;
   drawing_id: string;
-  revision_number: number;
+  revision_number: string | number;
   file_name?: string;
   file_url?: string;
-  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
+  file_path?: string;
+  file_size?: number;
+  status?: string;
+  notes?: string;
   comments?: string;
+  uploaded_by?: string;
+  uploaded_at?: string;
+  created_at?: string;
+}
+
+export interface DrawingActivityLog {
+  id: string;
+  drawing_id: string;
+  action_type: "STATUS_CHANGE" | "DATA_CHANGE" | "DOC_UPLOAD" | "REVISION_CREATED" | "SIGN_OFF" | "DATE_CHANGED";
+  description: string;
+  reason?: string;
+  previous_value?: string;
+  new_value?: string;
+  changed_by: string;
+  duration_from_previous?: string;
   created_at: string;
 }
 
 export interface Drawing {
   id: string;
-  sales_order_id: string;
+  sales_order_id?: string;
+  sales_order_number?: string;
   drawing_number: string;
   title: string;
-  current_revision_number: number;
-  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
+  description?: string;
+  customer_name?: string;
+  product_description?: string;
+  quantity?: number;
+  assigned_to?: string;
+  design_start_date?: string;
+  target_completion_date?: string;
+  actual_completion_date?: string;
+  current_revision: string;
+  current_revision_number?: number;
+  status: DrawingStatus | string;
+  approved_by?: string;
+  approved_at?: string;
+  approval_reason?: string;
   created_at: string;
+  updated_at?: string;
   revisions: DrawingRevision[];
+  documents: DesignDocument[];
+  activity_logs?: DrawingActivityLog[];
 }
 
 export interface BOMItem {

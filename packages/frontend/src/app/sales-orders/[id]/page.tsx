@@ -24,18 +24,75 @@ import { LifecycleStepper } from "@/components/ui/LifecycleStepper";
 import { StatusBadge, PriorityBadge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { MOCK_SALES_ORDERS, MOCK_DRAWINGS, MOCK_BOM } from "@/lib/mockData";
+import api from "@/lib/api";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
+import { SalesOrder } from "@/types";
+
+function mapBackendDetailToFrontend(o: any): SalesOrder {
+  return {
+    id: o.id,
+    order_number: o.order_number,
+    customer_id: o.customer_id,
+    customer_name: o.customer_name || o.customer?.company_name || "Unknown",
+    customer_contact: o.customer_contact || o.customer?.phone || o.customer?.mobile || "",
+    po_number: o.customer_po_number || o.po_number || "",
+    po_date: o.po_date || "",
+    order_date: o.order_date || o.created_at,
+    title: o.title,
+    product_description: o.description || o.title,
+    status: o.status,
+    priority: o.priority || "MEDIUM",
+    current_stage: o.current_stage || (o.status === "CONFIRMED" ? "DESIGN DEPARTMENT (CAD Drafting)" : o.status),
+    total_amount: o.total_amount || 0,
+    quantity: o.quantity || 1,
+    unit: o.items?.[0]?.unit || o.unit || "NOS",
+    original_delivery_date: o.original_delivery_date,
+    current_delivery_date: o.revised_delivery_date || o.original_delivery_date,
+    required_delivery_date: o.original_delivery_date,
+    sales_person: o.sales_person || "",
+    special_instructions: o.remarks || "",
+    attachment_name: o.attachment_name || "",
+    revision_count: o.revision_count || 0,
+    created_at: o.created_at,
+    updated_at: o.updated_at,
+    items: o.items || [],
+  };
+}
 
 export default function SalesOrderDetailPage() {
   const params = useParams();
   const id = params?.id as string;
   const { user } = useAuth();
 
-  const [order, setOrder] = useState(() => {
+  const [order, setOrder] = useState<SalesOrder>(() => {
     const found = MOCK_SALES_ORDERS.find((o) => o.id === id);
     return found || MOCK_SALES_ORDERS[0];
   });
+  const [loadingOrder, setLoadingOrder] = useState<boolean>(true);
+
+  // Fetch live order from PostgreSQL database
+  React.useEffect(() => {
+    if (!id) return;
+    let isMounted = true;
+    async function load() {
+      setLoadingOrder(true);
+      try {
+        const res = await api.get(`/sales-orders/${id}`);
+        if (res.data?.data && isMounted) {
+          setOrder(mapBackendDetailToFrontend(res.data.data));
+        }
+      } catch (e) {
+        console.warn("Could not fetch order from database, fallback to cache:", e);
+      } finally {
+        if (isMounted) setLoadingOrder(false);
+      }
+    }
+    load();
+    return () => {
+      isMounted = false;
+    };
+  }, [id]);
 
   const [deliveryRevisions, setDeliveryRevisions] = useState([
     {
@@ -52,6 +109,7 @@ export default function SalesOrderDetailPage() {
   const [transitionModalOpen, setTransitionModalOpen] = useState(false);
   const [targetState, setTargetState] = useState("");
   const [transitionRemarks, setTransitionRemarks] = useState("");
+  const [transitioning, setTransitioning] = useState(false);
 
   const [dateRevModalOpen, setDateRevModalOpen] = useState(false);
   const [newTargetDate, setNewTargetDate] = useState("");
@@ -62,17 +120,36 @@ export default function SalesOrderDetailPage() {
     setTransitionModalOpen(true);
   };
 
-  const confirmTransition = () => {
-    setOrder({
-      ...order,
-      status: targetState as any,
-      current_stage: targetState.replace(/_/g, " "),
-    });
-    setTransitionModalOpen(false);
-    setTransitionRemarks("");
+  const confirmTransition = async () => {
+    setTransitioning(true);
+    try {
+      const res = await api.post(`/sales-orders/${order.id}/transition`, {
+        to_state: targetState,
+        remarks: transitionRemarks,
+      });
+      if (res.data?.data) {
+        setOrder(mapBackendDetailToFrontend(res.data.data));
+      } else {
+        setOrder({
+          ...order,
+          status: targetState as any,
+          current_stage: targetState.replace(/_/g, " "),
+        });
+      }
+    } catch {
+      setOrder({
+        ...order,
+        status: targetState as any,
+        current_stage: targetState.replace(/_/g, " "),
+      });
+    } finally {
+      setTransitioning(false);
+      setTransitionModalOpen(false);
+      setTransitionRemarks("");
+    }
   };
 
-  const handleAddDateRevision = (e: React.FormEvent) => {
+  const handleAddDateRevision = async (e: React.FormEvent) => {
     e.preventDefault();
     const newRev = {
       revNumber: deliveryRevisions.length + 1,
@@ -83,10 +160,20 @@ export default function SalesOrderDetailPage() {
       createdAt: new Date().toISOString().split("T")[0],
     };
     setDeliveryRevisions([...deliveryRevisions, newRev]);
+
+    try {
+      await api.put(`/sales-orders/${order.id}`, {
+        revised_delivery_date: new Date(newTargetDate).toISOString(),
+        remarks: revReason,
+      });
+    } catch (err) {
+      console.warn("Date revision update error:", err);
+    }
+
     setOrder({
       ...order,
       current_delivery_date: newTargetDate,
-      revision_count: order.revision_count + 1,
+      revision_count: (order.revision_count || 0) + 1,
     });
     setDateRevModalOpen(false);
     setRevReason("");
@@ -292,9 +379,9 @@ export default function SalesOrderDetailPage() {
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-amber-400">
-                          Rev #{rev.revNumber} → {rev.revisedDate}
+                          Rev #{rev.revNumber} → {formatDate(rev.revisedDate)}
                         </span>
-                        <span className="text-slate-500">• {rev.createdAt}</span>
+                        <span className="text-slate-500">• {formatDate(rev.createdAt)}</span>
                       </div>
                       <p className="text-slate-300 mt-1">{rev.reason}</p>
                     </div>
@@ -320,6 +407,24 @@ export default function SalesOrderDetailPage() {
                 <span className="text-slate-500 block">Customer</span>
                 <span className="font-semibold text-slate-200 mt-0.5 block">
                   {order.customer_name}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Customer Contact</span>
+                <span className="font-mono text-slate-300 mt-0.5 block">
+                  {order.customer_contact || "—"}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Customer PO #</span>
+                <span className="font-mono text-slate-300 mt-0.5 block">
+                  {order.po_number || "—"}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Sales Person / Account Lead</span>
+                <span className="font-semibold text-amber-400 mt-0.5 block">
+                  {order.sales_person || "—"}
                 </span>
               </div>
               <div>

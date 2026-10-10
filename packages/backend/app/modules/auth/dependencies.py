@@ -17,7 +17,20 @@ from app.core.security import decode_token, verify_token_type
 from app.modules.auth.models import User
 from app.modules.auth.repository import UserRepository
 
+import time
 bearer_scheme = HTTPBearer(auto_error=False)
+
+# In-memory user cache to eliminate multi-second database roundtrips on every request
+_USER_CACHE: dict[str, tuple[User, float]] = {}
+USER_CACHE_TTL = 60.0  # 60 seconds
+
+
+def invalidate_user_cache(user_id: Optional[str] = None) -> None:
+    """Invalidate cached user entries when roles or permissions change."""
+    if user_id:
+        _USER_CACHE.pop(user_id, None)
+    else:
+        _USER_CACHE.clear()
 
 
 async def get_current_user(
@@ -28,6 +41,7 @@ async def get_current_user(
     """
     Extract and validate JWT from Authorization header.
     Returns the authenticated User with roles and permissions loaded.
+    Uses in-memory TTL caching to avoid repeated remote WAN database queries.
     """
     if not credentials:
         raise AuthenticationError(message="Not authenticated")
@@ -42,12 +56,23 @@ async def get_current_user(
     except JWTError:
         raise AuthenticationError(message="Invalid or expired token")
 
+    # Check cache first (0.0001s response time)
+    now = time.time()
+    cached = _USER_CACHE.get(user_id)
+    if cached and (now - cached[1] < USER_CACHE_TTL):
+        user = cached[0]
+        request.state.user = user
+        return user
+
     user_repo = UserRepository(db)
     user = await user_repo.get_by_id(user_id)
     if not user:
         raise AuthenticationError(message="User not found")
     if not user.is_active:
         raise AuthenticationError(message="Account is deactivated")
+
+    # Store in cache
+    _USER_CACHE[user_id] = (user, now)
 
     # Store user on request state for middleware/logging
     request.state.user = user

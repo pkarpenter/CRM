@@ -65,7 +65,7 @@ export function LifecycleStepper({
                     isPassed &&
                       "bg-emerald-500/20 text-emerald-400 border-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.25)]",
                     isCurrent &&
-                      "bg-indigo-600 text-white border-indigo-400 shadow-[0_0_16px_rgba(99,102,241,0.45)] ring-4 ring-indigo-500/20 animate-pulse",
+                      "bg-emerald-600 text-white border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.45)] ring-4 ring-emerald-500/20 animate-pulse",
                     isPending &&
                       "bg-slate-800/80 text-slate-500 border-slate-700/80"
                   )}
@@ -83,7 +83,7 @@ export function LifecycleStepper({
                   <p
                     className={cn(
                       "text-xs font-semibold whitespace-nowrap",
-                      isCurrent && "text-indigo-400 font-bold",
+                      isCurrent && "text-emerald-400 font-bold",
                       isPassed && "text-slate-200",
                       isPending && "text-slate-500"
                     )}

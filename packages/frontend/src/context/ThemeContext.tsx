@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 
 export type ThemeMode = "light" | "dark" | "system";
-export type ThemeAccent = "indigo" | "emerald" | "blue" | "violet" | "rose" | "amber" | "slate";
+export type ThemeAccent = "emerald" | "slate" | "amber" | "rose";
 
 interface ThemeContextType {
   mode: ThemeMode;
@@ -16,23 +16,20 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const THEME_ACCENTS: { id: ThemeAccent; name: string; hex: string; class: string }[] = [
-  { id: "indigo", name: "Indigo Executive", hex: "#6366f1", class: "accent-indigo" },
-  { id: "emerald", name: "Emerald Forge", hex: "#10b981", class: "accent-emerald" },
-  { id: "blue", name: "Sapphire Enterprise", hex: "#3b82f6", class: "accent-blue" },
-  { id: "violet", name: "Royal Violet", hex: "#8b5cf6", class: "accent-violet" },
-  { id: "rose", name: "Crimson Rose", hex: "#f43f5e", class: "accent-rose" },
+  { id: "emerald", name: "Pitch Emerald", hex: "#10b981", class: "accent-emerald" },
+  { id: "slate", name: "Titanium Zinc", hex: "#71717a", class: "accent-slate" },
   { id: "amber", name: "Industrial Amber", hex: "#f59e0b", class: "accent-amber" },
-  { id: "slate", name: "Tactical Slate", hex: "#64748b", class: "accent-slate" },
+  { id: "rose", name: "Crimson Forge", hex: "#f43f5e", class: "accent-rose" },
 ];
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>("dark");
-  const [accent, setAccentState] = useState<ThemeAccent>("indigo");
+  const [accent, setAccentState] = useState<ThemeAccent>("emerald");
   const [isDark, setIsDark] = useState<boolean>(true);
 
   useEffect(() => {
     const savedMode = (localStorage.getItem("crm_theme_mode") as ThemeMode) || "dark";
-    const savedAccent = (localStorage.getItem("crm_theme_accent") as ThemeAccent) || "indigo";
+    const savedAccent = (localStorage.getItem("crm_theme_accent") as ThemeAccent) || "emerald";
     setModeState(savedMode);
     setAccentState(savedAccent);
   }, []);

@@ -11,7 +11,7 @@ interface StatCardProps {
     value: string;
     isPositive: boolean;
   };
-  colorScheme?: "indigo" | "emerald" | "amber" | "rose" | "blue" | "violet";
+  colorScheme?: "indigo" | "emerald" | "amber" | "rose" | "blue" | "violet" | "zinc" | "slate";
   className?: string;
 }
 
@@ -21,14 +21,19 @@ export function StatCard({
   subtitle,
   icon: Icon,
   trend,
-  colorScheme = "indigo",
+  colorScheme = "emerald",
   className,
 }: StatCardProps) {
-  const schemeStyles = {
-    indigo: {
-      border: "hover:border-indigo-500/40",
-      glow: "hover:shadow-[0_0_25px_rgba(99,102,241,0.15)]",
-      iconBg: "bg-indigo-500/10 text-indigo-400 border-indigo-500/20",
+  const schemeStyles: Record<string, { border: string; glow: string; iconBg: string }> = {
+    zinc: {
+      border: "hover:border-zinc-500/50",
+      glow: "hover:shadow-[0_0_25px_rgba(255,255,255,0.06)]",
+      iconBg: "bg-zinc-800 text-zinc-200 border-zinc-700",
+    },
+    slate: {
+      border: "hover:border-zinc-500/50",
+      glow: "hover:shadow-[0_0_25px_rgba(255,255,255,0.06)]",
+      iconBg: "bg-zinc-800 text-zinc-200 border-zinc-700",
     },
     emerald: {
       border: "hover:border-emerald-500/40",
@@ -45,15 +50,20 @@ export function StatCard({
       glow: "hover:shadow-[0_0_25px_rgba(244,63,94,0.15)]",
       iconBg: "bg-rose-500/10 text-rose-400 border-rose-500/20",
     },
+    indigo: {
+      border: "hover:border-zinc-500/50",
+      glow: "hover:shadow-[0_0_25px_rgba(255,255,255,0.06)]",
+      iconBg: "bg-zinc-800 text-zinc-200 border-zinc-700",
+    },
     blue: {
-      border: "hover:border-blue-500/40",
-      glow: "hover:shadow-[0_0_25px_rgba(59,130,246,0.15)]",
-      iconBg: "bg-blue-500/10 text-blue-400 border-blue-500/20",
+      border: "hover:border-zinc-500/50",
+      glow: "hover:shadow-[0_0_25px_rgba(255,255,255,0.06)]",
+      iconBg: "bg-zinc-800 text-zinc-200 border-zinc-700",
     },
     violet: {
-      border: "hover:border-violet-500/40",
-      glow: "hover:shadow-[0_0_25px_rgba(139,92,246,0.15)]",
-      iconBg: "bg-violet-500/10 text-violet-400 border-violet-500/20",
+      border: "hover:border-zinc-500/50",
+      glow: "hover:shadow-[0_0_25px_rgba(255,255,255,0.06)]",
+      iconBg: "bg-zinc-800 text-zinc-200 border-zinc-700",
     },
   };
 

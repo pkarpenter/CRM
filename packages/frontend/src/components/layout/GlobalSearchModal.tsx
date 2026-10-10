@@ -119,11 +119,11 @@ export function GlobalSearchModal({
   const getIcon = (type: string) => {
     switch (type) {
       case "order":
-        return <ShoppingCart className="w-4 h-4 text-indigo-400" />;
+        return <ShoppingCart className="w-4 h-4 text-emerald-400" />;
       case "customer":
-        return <Users className="w-4 h-4 text-emerald-400" />;
+        return <Users className="w-4 h-4 text-zinc-300" />;
       case "drawing":
-        return <Compass className="w-4 h-4 text-violet-400" />;
+        return <Compass className="w-4 h-4 text-emerald-400" />;
       default:
         return <Layers className="w-4 h-4 text-amber-400" />;
     }
@@ -135,22 +135,22 @@ export function GlobalSearchModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-24 p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-2xl bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-24 p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="w-full max-w-2xl bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
         {/* Search Input */}
-        <div className="flex items-center px-4 py-3.5 border-b border-slate-800 gap-3 bg-slate-950/40">
-          <Search className="w-5 h-5 text-indigo-400 flex-shrink-0" />
+        <div className="flex items-center px-4 py-3.5 border-b border-zinc-800 gap-3 bg-black">
+          <Search className="w-5 h-5 text-emerald-400 flex-shrink-0" />
           <input
             type="text"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search orders, drawings, customers, BOMs... (e.g. SO-2026, Apex, Flange)"
-            className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 focus:outline-none"
+            className="flex-1 bg-transparent text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none"
           />
           <button
             onClick={onClose}
-            className="p-1 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800"
+            className="p-1 rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
           >
             <X className="w-4 h-4" />
           </button>
@@ -159,27 +159,27 @@ export function GlobalSearchModal({
         {/* Results Body */}
         <div className="max-h-96 overflow-y-auto p-2">
           {loading ? (
-            <div className="p-8 text-center text-xs text-slate-500">Searching records...</div>
+            <div className="p-8 text-center text-xs text-zinc-500">Searching records...</div>
           ) : results.length > 0 ? (
             <div className="space-y-1">
               {results.map((item) => (
                 <div
                   key={item.id}
                   onClick={() => handleSelect(item.href)}
-                  className="flex items-center justify-between p-3 rounded-xl hover:bg-slate-800/90 cursor-pointer group transition-all"
+                  className="flex items-center justify-between p-3 rounded-xl hover:bg-zinc-900 cursor-pointer group transition-all"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-slate-800 border border-slate-700/80">
+                    <div className="p-2 rounded-lg bg-zinc-900 border border-zinc-800">
                       {getIcon(item.type)}
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-slate-200 group-hover:text-indigo-400 transition-colors">
+                      <p className="text-xs font-semibold text-zinc-200 group-hover:text-emerald-400 transition-colors">
                         {item.title}
                       </p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">{item.subtitle}</p>
+                      <p className="text-[11px] text-zinc-400 mt-0.5">{item.subtitle}</p>
                     </div>
                   </div>
-                  <ArrowRight className="w-4 h-4 text-slate-600 group-hover:text-indigo-400 transition-colors group-hover:translate-x-1" />
+                  <ArrowRight className="w-4 h-4 text-zinc-600 group-hover:text-emerald-400 transition-colors group-hover:translate-x-1" />
                 </div>
               ))}
             </div>

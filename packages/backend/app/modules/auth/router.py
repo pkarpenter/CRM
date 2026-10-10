@@ -16,6 +16,7 @@ from app.modules.auth.dependencies import (
     PermissionChecker,
     get_current_user,
     require_superadmin,
+    invalidate_user_cache,
 )
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
@@ -147,6 +148,7 @@ async def update_profile(
     """Update own profile settings."""
     svc = UserService(db)
     user = await svc.update_profile(current_user.id, data)
+    invalidate_user_cache(current_user.id)
     dept_name = user.department.display_name if user.department else None
     roles = [
         RoleBriefResponse(id=ur.role.id, name=ur.role.name, display_name=ur.role.display_name)

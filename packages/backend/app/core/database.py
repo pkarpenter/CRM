@@ -26,13 +26,24 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
+engine_kwargs: dict = {
+    "echo": settings.DATABASE_ECHO,
+}
+if "sqlite" not in settings.DATABASE_URL:
+    engine_kwargs.update({
+        "pool_size": settings.DATABASE_POOL_SIZE,
+        "max_overflow": settings.DATABASE_MAX_OVERFLOW,
+        "pool_pre_ping": True,
+        "pool_recycle": 3600,
+        "connect_args": {
+            "statement_cache_size": 0,
+            "prepared_statement_cache_size": 0,
+        },
+    })
+
 engine = create_async_engine(
     settings.DATABASE_URL,
-    pool_size=settings.DATABASE_POOL_SIZE,
-    max_overflow=settings.DATABASE_MAX_OVERFLOW,
-    echo=settings.DATABASE_ECHO,
-    pool_pre_ping=True,
-    pool_recycle=3600,
+    **engine_kwargs,
 )
 
 async_session_factory = async_sessionmaker(
@@ -125,6 +136,11 @@ class SoftDeleteMixin:
     deleted_by: Mapped[str | None] = mapped_column(
         String(36), nullable=True,
     )
+
+    def soft_delete(self, deleted_by: str | None = None) -> None:
+        self.is_deleted = True
+        self.deleted_at = datetime.now(timezone.utc)
+        self.deleted_by = deleted_by
 
 
 class AuditMixin:

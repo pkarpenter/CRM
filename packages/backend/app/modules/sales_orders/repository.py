@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Optional
 from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, joinedload
 
 from app.modules.sales_orders.models import SalesOrder, SalesOrderItem
 
@@ -49,25 +49,21 @@ class SalesOrderRepository:
         date_from: Optional[datetime] = None,
         date_to: Optional[datetime] = None,
     ) -> tuple[list[SalesOrder], int]:
-        query = (
-            select(SalesOrder)
-            .options(selectinload(SalesOrder.customer))
-            .where(SalesOrder.is_deleted.is_(False))
-        )
+        base_filters = [SalesOrder.is_deleted.is_(False)]
 
         if customer_id:
-            query = query.where(SalesOrder.customer_id == customer_id)
+            base_filters.append(SalesOrder.customer_id == customer_id)
         if status:
-            query = query.where(SalesOrder.status == status)
+            base_filters.append(SalesOrder.status == status)
         if priority:
-            query = query.where(SalesOrder.priority == priority)
+            base_filters.append(SalesOrder.priority == priority)
         if date_from:
-            query = query.where(SalesOrder.original_delivery_date >= date_from)
+            base_filters.append(SalesOrder.original_delivery_date >= date_from)
         if date_to:
-            query = query.where(SalesOrder.original_delivery_date <= date_to)
+            base_filters.append(SalesOrder.original_delivery_date <= date_to)
         if search:
             pat = f"%{search.lower()}%"
-            query = query.where(
+            base_filters.append(
                 or_(
                     func.lower(SalesOrder.order_number).like(pat),
                     func.lower(SalesOrder.title).like(pat),
@@ -75,12 +71,26 @@ class SalesOrderRepository:
                 )
             )
 
-        count_query = select(func.count()).select_from(query.subquery())
-        total = (await self.db.execute(count_query)).scalar_one()
-
-        query = query.order_by(SalesOrder.created_at.desc()).offset(offset).limit(limit)
+        # Single query with joinedload customer
+        query = (
+            select(SalesOrder)
+            .options(joinedload(SalesOrder.customer))
+            .where(*base_filters)
+            .order_by(SalesOrder.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+        )
         result = await self.db.execute(query)
-        return list(result.scalars().all()), total
+        items = list(result.scalars().unique().all())
+
+        # If on page 1 and returned count is less than page limit, no need for a second DB roundtrip
+        if offset == 0 and len(items) < limit:
+            total = len(items)
+        else:
+            count_query = select(func.count(SalesOrder.id)).where(*base_filters)
+            total = (await self.db.execute(count_query)).scalar_one()
+
+        return items, total
 
     async def create(self, order: SalesOrder) -> SalesOrder:
         self.db.add(order)

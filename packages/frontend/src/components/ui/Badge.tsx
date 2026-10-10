@@ -29,7 +29,7 @@ export function Badge({
     danger: "bg-rose-500/15 text-rose-400 border-rose-500/30",
     info: "bg-blue-500/15 text-blue-400 border-blue-500/30",
     outline: "border-slate-700 text-slate-300 bg-transparent",
-    accent: "bg-indigo-500/15 text-indigo-400 border-indigo-500/30",
+    accent: "bg-zinc-800 text-zinc-200 border-zinc-700",
   };
 
   const sizeStyles = {
@@ -53,7 +53,8 @@ export function Badge({
 }
 
 export function StatusBadge({ status }: { status: string }) {
-  switch (status?.toUpperCase()) {
+  const normalized = status?.toUpperCase()?.replace(/[\s_-]+/g, "_");
+  switch (normalized) {
     case "COMPLETED":
     case "APPROVED":
     case "DELIVERED":
@@ -61,17 +62,21 @@ export function StatusBadge({ status }: { status: string }) {
       return <Badge variant="success">{status}</Badge>;
     case "IN_PROGRESS":
     case "IN_PRODUCTION":
-    case "SUBMITTED":
+    case "UNDER_PREPARATION":
     case "PACKED":
-      return <Badge variant="info">{status.replace(/_/g, " ")}</Badge>;
+      return <Badge variant="info">{status}</Badge>;
+    case "SUBMITTED":
+    case "SUBMITTED_FOR_APPROVAL":
+      return <Badge variant="accent">{status}</Badge>;
     case "CONFIRMED":
     case "IN_PLANNING":
-      return <Badge variant="accent">{status.replace(/_/g, " ")}</Badge>;
+      return <Badge variant="accent">{status}</Badge>;
+    case "PENDING":
     case "HOLD":
     case "ON_HOLD":
     case "SHORTAGE":
-    case "REWORK_REQUIRED":
-      return <Badge variant="warning">{status.replace(/_/g, " ")}</Badge>;
+      return <Badge variant="warning">{status}</Badge>;
+    case "REVISION_REQUIRED":
     case "REJECTED":
     case "CANCELLED":
     case "CRITICAL":

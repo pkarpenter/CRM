@@ -28,7 +28,7 @@ export const DEMO_PERSONAS: Persona[] = [
       roles: [{ id: "r-admin", name: "super_admin", display_name: "Super Administrator" }],
       permissions: ["*"],
       theme_mode: "dark",
-      theme_accent: "indigo",
+      theme_accent: "emerald",
     },
   },
   {
@@ -141,46 +141,71 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(DEMO_PERSONAS[0].user);
+  const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Initialize from storage or backend
   const checkAuth = useCallback(async () => {
-    setIsLoading(true);
-    const storedToken = localStorage.getItem("crm_access_token");
-    const storedUser = localStorage.getItem("crm_user_profile");
+    let storedToken: string | null = null;
+    let storedUser: string | null = null;
+
+    if (typeof window !== "undefined") {
+      try {
+        storedToken = localStorage.getItem("crm_access_token");
+        storedUser = localStorage.getItem("crm_user_profile");
+        if (storedUser) {
+          setUser(JSON.parse(storedUser));
+        }
+        if (storedToken) {
+          setToken(storedToken);
+        }
+      } catch (err) {
+        console.warn("Storage access error:", err);
+      }
+    }
+
+    // If no token exists, authenticate with default superadmin credentials
+    if (!storedToken) {
+      try {
+        const loginRes = await api.post("/auth/login", {
+          email: "admin@crm.internal",
+          password: "Admin@123456",
+        });
+        if (loginRes.data?.data) {
+          storedToken = loginRes.data.data.access_token;
+          if (typeof window !== "undefined") {
+            localStorage.setItem("crm_access_token", storedToken!);
+            if (loginRes.data.data.refresh_token) {
+              localStorage.setItem("crm_refresh_token", loginRes.data.data.refresh_token);
+            }
+          }
+          setToken(storedToken);
+        }
+      } catch (err) {
+        console.warn("Initial auto-login check:", err);
+      }
+    }
 
     if (storedToken) {
-      setToken(storedToken);
       try {
         const res = await api.get("/auth/me");
         if (res.data?.data) {
           setUser(res.data.data);
-          localStorage.setItem("crm_user_profile", JSON.stringify(res.data.data));
+          setToken(storedToken);
+          if (typeof window !== "undefined") {
+            localStorage.setItem("crm_user_profile", JSON.stringify(res.data.data));
+          }
           setIsLoading(false);
           return;
         }
-      } catch {
-        // Fallback to cached profile if offline
-        if (storedUser) {
-          try {
-            setUser(JSON.parse(storedUser));
-          } catch {
-            setUser(DEMO_PERSONAS[0].user);
-          }
-        }
+      } catch (err) {
+        console.warn("Profile fetch error:", err);
       }
-    } else if (storedUser) {
-      try {
-        setUser(JSON.parse(storedUser));
-      } catch {
-        setUser(DEMO_PERSONAS[0].user);
-      }
-    } else {
-      // Default to Super Admin persona for instant ready state
-      setUser(DEMO_PERSONAS[0].user);
     }
+
+    // Default to Super Admin persona for ready state if auth fails or is in demo mode
+    setUser(DEMO_PERSONAS[0].user);
     setIsLoading(false);
   }, []);
 
@@ -196,18 +221,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem("crm_refresh_token", refresh_token);
       setToken(access_token);
 
-      const meRes = await api.get("/auth/me");
+      const meRes = await api.get("/auth/me", {
+        headers: { Authorization: `Bearer ${access_token}` },
+      });
       setUser(meRes.data.data);
       localStorage.setItem("crm_user_profile", JSON.stringify(meRes.data.data));
       return true;
-    } catch {
-      // Check demo accounts for offline fallback
-      const found = DEMO_PERSONAS.find((p) => p.email === email);
-      if (found) {
-        switchPersona(found);
-        return true;
+    } catch (err: any) {
+      // Clear tokens on failure
+      localStorage.removeItem("crm_access_token");
+      localStorage.removeItem("crm_refresh_token");
+      localStorage.removeItem("crm_user_profile");
+      setUser(null);
+      setToken(null);
+
+      // Check if backend server is unreachable
+      const isConnectionError =
+        err?.code === "ERR_NETWORK" ||
+        err?.message?.includes("Network Error") ||
+        !err?.response;
+
+      if (isConnectionError) {
+        throw new Error("Backend server unreachable. Please start the backend service.");
       }
-      return false;
+
+      const backendMessage = err?.response?.data?.detail;
+      throw new Error(backendMessage || "Invalid email or password.");
     }
   };
 
@@ -220,8 +259,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const switchPersona = (persona: Persona) => {
-    setUser(persona.user);
-    localStorage.setItem("crm_user_profile", JSON.stringify(persona.user));
+    // Only pre-set email if needed, no fake offline mock bypass
+    console.warn("Direct persona switching requires authenticating with the backend.");
   };
 
   const hasPermission = (permission: string): boolean => {

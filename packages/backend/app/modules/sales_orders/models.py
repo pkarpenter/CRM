@@ -51,6 +51,7 @@ class SalesOrder(Base, SoftDeleteMixin, AuditMixin):
 
     # References
     customer_po_number: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    sales_person: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Relationships
@@ -60,6 +61,16 @@ class SalesOrder(Base, SoftDeleteMixin, AuditMixin):
     @property
     def effective_delivery_date(self) -> datetime:
         return self.revised_delivery_date or self.original_delivery_date
+
+    @property
+    def customer_name(self) -> Optional[str]:
+        return self.customer.company_name if self.customer else None
+
+    @property
+    def customer_contact(self) -> Optional[str]:
+        if not self.customer:
+            return None
+        return self.customer.phone or self.customer.mobile or None
 
 
 class SalesOrderItem(Base, SoftDeleteMixin):

@@ -7,17 +7,20 @@ prevent the application from starting.
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Optional
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_ROOT_DIR = Path(__file__).resolve().parents[4]
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(_ROOT_DIR / ".env", ".env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -25,6 +28,7 @@ class Settings(BaseSettings):
 
     # ─── Application ──────────────────────────────────────────────────────────
     APP_ENV: str = "development"
+    ENVIRONMENT: str = "development"
     DEBUG: bool = False
     APP_NAME: str = "CRM Platform"
     APP_VERSION: str = "1.0.0"
@@ -51,8 +55,8 @@ class Settings(BaseSettings):
     # ─── JWT ──────────────────────────────────────────────────────────────────
     JWT_SECRET_KEY: str = "change-this-in-production-min-32-characters-long"
     JWT_ALGORITHM: str = "HS256"
-    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
-    JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 30
 
     # ─── CORS ─────────────────────────────────────────────────────────────────
     CORS_ORIGINS: str = "http://localhost:3000"

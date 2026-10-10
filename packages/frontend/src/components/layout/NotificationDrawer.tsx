@@ -42,19 +42,19 @@ export function NotificationDrawer({
         onClick={onClose}
       />
       <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
-        <div className="w-screen max-w-md bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col">
+        <div className="w-screen max-w-md bg-zinc-950 border-l border-zinc-800 shadow-2xl flex flex-col">
           {/* Header */}
-          <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+          <div className="p-4 border-b border-zinc-800 flex items-center justify-between bg-black">
             <div className="flex items-center gap-2">
-              <Bell className="w-4 h-4 text-indigo-400" />
-              <h3 className="text-sm font-bold text-slate-100">
+              <Bell className="w-4 h-4 text-emerald-400" />
+              <h3 className="text-sm font-bold text-zinc-100">
                 Manufacturing Activity & Alerts
               </h3>
             </div>
             <div className="flex items-center gap-2">
               <button
                 onClick={onMarkAllRead}
-                className="text-[11px] text-slate-400 hover:text-indigo-400 flex items-center gap-1 transition-colors"
+                className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1 transition-colors"
                 title="Mark all as read"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
@@ -62,7 +62,7 @@ export function NotificationDrawer({
               </button>
               <button
                 onClick={onClose}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800"
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-850"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -78,31 +78,31 @@ export function NotificationDrawer({
                   className={cn(
                     "p-3 rounded-xl border transition-all",
                     n.is_read
-                      ? "bg-slate-950/40 border-slate-800/80 opacity-75"
-                      : "bg-slate-800/60 border-slate-700/80 shadow-sm"
+                      ? "bg-black/50 border-zinc-850 opacity-75"
+                      : "bg-zinc-900 border-zinc-800 shadow-sm"
                   )}
                 >
                   <div className="flex items-start gap-3">
-                    <div className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 mt-0.5">
+                    <div className="p-1.5 rounded-lg bg-zinc-800 border border-zinc-700 mt-0.5">
                       {getIcon(n.notification_type)}
                     </div>
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-semibold text-slate-200">
+                        <h4 className="text-xs font-semibold text-zinc-200">
                           {n.title}
                         </h4>
-                        <span className="text-[10px] text-slate-500">
+                        <span className="text-[10px] text-zinc-500">
                           {n.created_at}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                      <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
                         {n.message}
                       </p>
                       {n.link_url && (
                         <Link
                           href={n.link_url}
                           onClick={onClose}
-                          className="inline-block mt-2 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 underline"
+                          className="inline-block mt-2 text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 underline"
                         >
                           View Details →
                         </Link>

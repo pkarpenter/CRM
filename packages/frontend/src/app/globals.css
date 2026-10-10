@@ -10,24 +10,24 @@
     --text-secondary: #64748b;
     --text-muted: #94a3b8;
     
-    /* Default Accent: Indigo */
-    --accent: #6366f1;
-    --accent-hover: #4f46e5;
-    --accent-glow: rgba(99, 102, 241, 0.15);
+    /* Default Accent: Pitch Emerald */
+    --accent: #10b981;
+    --accent-hover: #059669;
+    --accent-glow: rgba(16, 185, 129, 0.2);
   }
 
   .dark {
-    --bg-page: #080c14;
-    --bg-card: #0f172a;
-    --bg-card-hover: #17233f;
+    --bg-page: #000000;
+    --bg-card: #09090b;
+    --bg-card-hover: #18181b;
     --border-color: rgba(255, 255, 255, 0.08);
-    --text-primary: #f8fafc;
-    --text-secondary: #94a3b8;
-    --text-muted: #64748b;
+    --text-primary: #fafafa;
+    --text-secondary: #a1a1aa;
+    --text-muted: #71717a;
 
-    --accent: #6366f1;
-    --accent-hover: #4f46e5;
-    --accent-glow: rgba(99, 102, 241, 0.25);
+    --accent: #10b981;
+    --accent-hover: #059669;
+    --accent-glow: rgba(16, 185, 129, 0.25);
   }
 
   /* Accent Color Variants */

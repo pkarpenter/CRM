@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import OrderStatus, TaskType
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.modules.customers.models import Customer
 from app.modules.customers.repository import CustomerRepository
 from app.modules.sales_orders.models import SalesOrder, SalesOrderItem
 from app.modules.sales_orders.repository import SalesOrderRepository
@@ -61,32 +62,70 @@ class SalesOrderService:
         )
 
     async def create_order(self, data: SalesOrderCreate, created_by: str) -> SalesOrder:
-        customer = await self.customer_repo.get_by_id(data.customer_id)
+        customer = None
+        if data.customer_id:
+            customer = await self.customer_repo.get_by_id(data.customer_id)
+
         if not customer:
-            raise NotFoundError("Customer not found")
+            cust_name = (data.customer_name or "").strip()
+            if cust_name:
+                existing_customers, _ = await self.customer_repo.list_customers(search=cust_name, limit=5)
+                customer = next((c for c in existing_customers if c.company_name.lower() == cust_name.lower()), None)
+                if not customer:
+                    customer = Customer(
+                        id=str(uuid4()),
+                        company_name=cust_name,
+                        contact_person=cust_name,
+                        phone=data.customer_contact.strip() if data.customer_contact else None,
+                        mobile=data.customer_contact.strip() if data.customer_contact else None,
+                        country="India",
+                        is_active=True,
+                        created_by=created_by,
+                    )
+                    customer = await self.customer_repo.create(customer)
+            else:
+                all_customers, _ = await self.customer_repo.list_customers(limit=1)
+                if all_customers:
+                    customer = all_customers[0]
+                else:
+                    customer = Customer(
+                        id=str(uuid4()),
+                        company_name="General Customer",
+                        contact_person="General Contact",
+                        country="India",
+                        is_active=True,
+                        created_by=created_by,
+                    )
+                    customer = await self.customer_repo.create(customer)
 
         now = datetime.now(timezone.utc)
         year = now.year
         seq = await self.repo.get_next_sequence(year)
-        order_number = f"SO-{year}-{seq:04d}"
+        order_number = (data.order_number or "").strip()
+        if not order_number:
+            order_number = f"SO-{year}-{seq:04d}"
+
+        order_status = data.status or OrderStatus.CONFIRMED
 
         order = SalesOrder(
             id=str(uuid4()),
             order_number=order_number,
             sequence_number=seq,
-            customer_id=data.customer_id,
+            customer_id=customer.id,
             title=data.title,
             description=data.description,
             specifications=data.specifications,
             priority=data.priority,
-            original_delivery_date=data.original_delivery_date,
+            original_delivery_date=data.original_delivery_date or now,
             order_date=data.order_date or now,
             quantity=data.quantity,
             total_amount=data.total_amount,
             currency=data.currency,
             customer_po_number=data.customer_po_number,
+            sales_person=data.sales_person,
             remarks=data.remarks,
-            status=OrderStatus.DRAFT,
+            status=order_status,
+            confirmed_at=now if order_status == OrderStatus.CONFIRMED else None,
             created_by=created_by,
         )
         await self.repo.create(order)
@@ -107,16 +146,48 @@ class SalesOrderService:
             )
             await self.repo.add_item(line_item)
 
+        # Automatically spawn Design Task if order starts as CONFIRMED
+        if order_status == OrderStatus.CONFIRMED:
+            design_task = Task(
+                id=str(uuid4()),
+                sales_order_id=order.id,
+                task_type=TaskType.DESIGN,
+                stage="DESIGN",
+                priority=order.priority,
+                title=f"Design Drafting for {order.order_number}",
+                allowed_days=3,
+                created_by=created_by,
+            )
+            await self.task_repo.create(design_task)
+
         await self.db.commit()
         return await self.get_order(order.id)
 
     async def update_order(self, order_id: str, data: SalesOrderUpdate, updated_by: str) -> SalesOrder:
         order = await self.get_order(order_id)
+
+        # Update customer info if provided
+        if (data.customer_name or data.customer_contact) and order.customer:
+            if data.customer_name:
+                order.customer.company_name = data.customer_name.strip()
+                order.customer.contact_person = data.customer_name.strip()
+            if data.customer_contact:
+                order.customer.phone = data.customer_contact.strip()
+                order.customer.mobile = data.customer_contact.strip()
+
         for k, v in data.model_dump(exclude_unset=True).items():
-            setattr(order, k, v)
+            if k not in ("customer_name", "customer_contact") and hasattr(order, k):
+                setattr(order, k, v)
+
         order.updated_by = updated_by
         await self.db.commit()
         return await self.get_order(order.id)
+
+    async def delete_order(self, order_id: str, deleted_by: str) -> bool:
+        order = await self.get_order(order_id)
+        order.soft_delete(deleted_by)
+        await self.db.commit()
+        return True
 
     async def transition_order(
         self,

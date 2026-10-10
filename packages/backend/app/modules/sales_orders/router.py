@@ -112,3 +112,14 @@ async def transition_order(
         data=SalesOrderDetailResponse.model_validate(order),
         message=f"Order transitioned to {data.to_state}",
     )
+
+
+@router.delete("/{order_id}", response_model=ApiResponse[bool])
+async def delete_order(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.SALES_ORDER_DELETE)),
+):
+    service = SalesOrderService(db)
+    await service.delete_order(order_id, deleted_by=current_user.id)
+    return ApiResponse(data=True, message=f"Order {order_id} deleted successfully")
