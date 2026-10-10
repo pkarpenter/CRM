@@ -4,9 +4,10 @@ BOM Module — Database Models
 Bill of Materials headers and items.
 """
 
+from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, Text, Index
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, SoftDeleteMixin, AuditMixin
@@ -19,17 +20,26 @@ class BOMHeader(Base, SoftDeleteMixin, AuditMixin):
     sales_order_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("sales_orders.id"), nullable=False, index=True, unique=True,
     )
+    drawing_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("drawings.id"), nullable=True, index=True,
+    )
     task_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("tasks.id"), nullable=True,
     )
     bom_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
-    status: Mapped[str] = mapped_column(String(50), default="DRAFT", nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(50), default="Pending", nullable=False, index=True)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_validated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
-    items: Mapped[list["BOMItem"]] = relationship("BOMItem", back_populates="bom_header", lazy="selectin")
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+
+    items: Mapped[list["BOMItem"]] = relationship("BOMItem", back_populates="bom_header", cascade="all, delete-orphan", lazy="selectin")
     sales_order: Mapped["SalesOrder"] = relationship("SalesOrder", lazy="selectin")
+    drawing: Mapped[Optional["Drawing"]] = relationship("Drawing", lazy="selectin")
 
 
 class BOMItem(Base, SoftDeleteMixin):
@@ -47,6 +57,8 @@ class BOMItem(Base, SoftDeleteMixin):
     material_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("materials.id"), nullable=False,
     )
+    part_number: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)
+    component_description: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     description: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     grade: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     size: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)

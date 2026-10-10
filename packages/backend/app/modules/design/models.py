@@ -134,3 +134,26 @@ class DrawingApproval(Base, AuditMixin):
     approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     revision: Mapped["DrawingRevision"] = relationship("DrawingRevision", back_populates="approvals")
+
+
+class DrawingRevisionCycle(Base, AuditMixin):
+    """
+    Time record for each drawing revision cycle (Module 11 integration).
+    Tracks time from revision start to approver review decision.
+    """
+    __tablename__ = "drawing_revision_cycles"
+
+    drawing_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("drawings.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    revision_number: Mapped[str] = mapped_column(String(50), nullable=False)
+    cycle_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    review_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    duration_hours: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    action: Mapped[str] = mapped_column(String(50), nullable=False)  # APPROVED / REVISION_REQUIRED
+    comments: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reviewer_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
+
+    drawing: Mapped["Drawing"] = relationship("Drawing", lazy="selectin")
+

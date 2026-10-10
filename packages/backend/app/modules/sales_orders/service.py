@@ -3,7 +3,7 @@ Sales Orders Module — Service Layer
 """
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -105,7 +105,7 @@ class SalesOrderService:
         if not order_number:
             order_number = f"SO-{year}-{seq:04d}"
 
-        order_status = data.status or OrderStatus.CONFIRMED
+        order_status = data.status or OrderStatus.DRAFT
 
         order = SalesOrder(
             id=str(uuid4()),

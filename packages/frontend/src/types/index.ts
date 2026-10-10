@@ -201,13 +201,24 @@ export interface Drawing {
 
 export interface BOMItem {
   id: string;
-  bom_id: string;
+  bom_id?: string;
+  bom_header_id?: string;
   item_number: number;
+  part_number?: string;
+  component_description?: string;
+  description?: string;
   material_id: string;
   material_code?: string;
   material_name?: string;
+  grade?: string;
+  size?: string;
   required_quantity: number;
-  unit: string;
+  unit?: string;
+  available_stock?: number;
+  reserved_stock?: number;
+  shortage?: number;
+  availability_status?: "AVAILABLE" | "PARTIAL" | "SHORTAGE" | "NOT_AVAILABLE" | string;
+  remarks?: string;
   unit_cost?: number;
   total_cost?: number;
   stock_status?: "AVAILABLE" | "SHORTAGE";
@@ -217,11 +228,24 @@ export interface BOMItem {
 export interface BOM {
   id: string;
   sales_order_id: string;
+  sales_order_number?: string;
+  drawing_id?: string;
+  drawing_number?: string;
+  drawing_status?: string;
+  product_description?: string;
   bom_number: string;
-  status: string;
-  has_shortage: boolean;
-  total_cost: number;
+  status: "Pending" | "In Preparation" | "Completed" | "Approved" | string;
+  version?: number;
+  remarks?: string;
+  is_validated?: boolean;
+  has_shortage?: boolean;
+  total_cost?: number;
+  completed_at?: string;
+  completed_by?: string;
+  approved_at?: string;
+  approved_by?: string;
   created_at: string;
+  updated_at?: string;
   items: BOMItem[];
 }
 
@@ -319,3 +343,70 @@ export interface ControlTowerData {
   low_stock_materials_count: number;
   pipeline_value: number;
 }
+
+export interface StoreCheckItem {
+  id: string;
+  store_check_id: string;
+  bom_item_id: string;
+  item_number?: number;
+  material_id: string;
+  material_code?: string;
+  material_name?: string;
+  required_quantity: number;
+  available_stock: number;
+  reserved_stock: number;
+  free_stock: number;
+  shortage_quantity: number;
+  availability_status: "AVAILABLE" | "PARTIALLY_AVAILABLE" | "NOT_AVAILABLE" | string;
+  reservation_id?: string;
+  purchase_requirement_item_id?: string;
+  remarks?: string;
+}
+
+export interface StoreCheck {
+  id: string;
+  bom_header_id: string;
+  sales_order_id: string;
+  sales_order_number?: string;
+  customer_name?: string;
+  product_description?: string;
+  status: "IN_PROGRESS" | "COMPLETED" | string;
+  checked_by?: string;
+  checked_at?: string;
+  completed_by?: string;
+  completed_at?: string;
+  remarks?: string;
+  items: StoreCheckItem[];
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface MaterialReservation {
+  id: string;
+  material_id: string;
+  material_code?: string;
+  material_name?: string;
+  sales_order_id: string;
+  sales_order_number?: string;
+  bom_item_id?: string;
+  reserved_quantity: number;
+  issued_quantity: number;
+  status: "ACTIVE" | "FULFILLED" | "CANCELLED" | string;
+  remarks?: string;
+  created_at?: string;
+}
+
+export interface AuditLog {
+  id: string;
+  user_id: string;
+  entity_type: string;
+  entity_id: string;
+  action: "CREATE" | "UPDATE" | "DELETE" | "RESERVE" | "STATUS_CHANGE" | string;
+  field_name?: string;
+  old_value?: string;
+  new_value?: string;
+  timestamp: string;
+  request_id?: string;
+  details?: string;
+}
+

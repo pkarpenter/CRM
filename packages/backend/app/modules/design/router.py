@@ -19,6 +19,7 @@ from app.modules.design.schemas import (
     DrawingCreate,
     DrawingResponse,
     DrawingRevisionCreate,
+    DrawingRevisionCycleResponse,
     DrawingRevisionResponse,
     DrawingUpdate,
 )
@@ -150,3 +151,15 @@ async def approve_revision(
         data=DrawingApprovalResponse.model_validate(approval),
         message=f"Drawing revision {data.action.lower()}",
     )
+
+
+@router.get("/drawings/{drawing_id}/cycles", response_model=ApiResponse[list[DrawingRevisionCycleResponse]])
+async def get_drawing_revision_cycles(
+    drawing_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.DESIGN_VIEW)),
+):
+    service = DesignService(db)
+    cycles = await service.get_revision_cycles(drawing_id)
+    return ApiResponse(data=[DrawingRevisionCycleResponse.model_validate(c) for c in cycles])
+

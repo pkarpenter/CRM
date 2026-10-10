@@ -96,3 +96,32 @@ async def run_store_check(
     service = BOMService(db)
     result = await service.run_store_check(bom_id)
     return ApiResponse(data=result, message="Store check completed")
+
+
+@router.post("/{bom_id}/complete", response_model=ApiResponse[BOMHeaderDetailResponse])
+async def complete_bom(
+    bom_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.BOM_EDIT)),
+):
+    service = BOMService(db)
+    bom = await service.complete_bom(bom_id, user_id=current_user.id)
+    return ApiResponse(
+        data=BOMHeaderDetailResponse.model_validate(bom),
+        message="BOM marked Completed and order automatically routed to STORE",
+    )
+
+
+@router.post("/{bom_id}/approve", response_model=ApiResponse[BOMHeaderDetailResponse])
+async def approve_bom(
+    bom_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.BOM_APPROVE)),
+):
+    service = BOMService(db)
+    bom = await service.approve_bom(bom_id, user_id=current_user.id)
+    return ApiResponse(
+        data=BOMHeaderDetailResponse.model_validate(bom),
+        message="BOM approved successfully",
+    )
+

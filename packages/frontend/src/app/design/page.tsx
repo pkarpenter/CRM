@@ -385,8 +385,30 @@ const isMockId = (id?: string | null): boolean => {
 
 export default function DesignPage() {
   const { user } = useAuth();
-  const [drawings, setDrawings] = useState<Drawing[]>(MOCK_DRAWINGS);
-  const [selectedDrawing, setSelectedDrawing] = useState<Drawing>(MOCK_DRAWINGS[0]);
+  const [drawings, setDrawings] = useState<Drawing[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("crm_drawings_cache");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch {}
+    }
+    return MOCK_DRAWINGS;
+  });
+  const [selectedDrawing, setSelectedDrawing] = useState<Drawing>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("crm_drawings_cache");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed[0];
+        }
+      } catch {}
+    }
+    return MOCK_DRAWINGS[0];
+  });
   const [salesOrders, setSalesOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [gridApi, setGridApi] = useState<any>(null);
@@ -483,6 +505,19 @@ export default function DesignPage() {
         if (fetchedDrawings.length > 0) {
           setSelectedDrawing(fetchedDrawings[0]);
         }
+      } else {
+        if (typeof window !== "undefined") {
+          const saved = localStorage.getItem("crm_drawings_cache");
+          if (saved) {
+            try {
+              const parsed = JSON.parse(saved);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                setDrawings(parsed);
+                setSelectedDrawing(parsed[0]);
+              }
+            } catch {}
+          }
+        }
       }
     } catch (err) {
       console.warn("Could not load backend data, using local state & mocks:", err);
@@ -490,6 +525,14 @@ export default function DesignPage() {
       setLoading(false);
     }
   };
+
+  // Synchronize drawings changes to localStorage and dispatch update event
+  useEffect(() => {
+    if (typeof window !== "undefined" && drawings && drawings.length > 0) {
+      localStorage.setItem("crm_drawings_cache", JSON.stringify(drawings));
+      window.dispatchEvent(new Event("crm_drawings_updated"));
+    }
+  }, [drawings]);
 
   useEffect(() => {
     loadData();

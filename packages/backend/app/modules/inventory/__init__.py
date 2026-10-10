@@ -4,6 +4,8 @@ from app.modules.inventory.models import (
     MaterialReceipt,
     MaterialReservation,
     StockLedger,
+    StoreCheck,
+    StoreCheckItem,
 )
 
 __all__ = [
@@ -11,4 +13,6 @@ __all__ = [
     "MaterialReservation",
     "MaterialReceipt",
     "MaterialIssue",
+    "StoreCheck",
+    "StoreCheckItem",
 ]

@@ -270,3 +270,35 @@ async def create_production_stage(
     service = MasterService(db)
     st = await service.create_stage(data)
     return ApiResponse(data=ProductionStageMasterResponse.model_validate(st), message="Production stage created")
+
+
+# --- Dropdowns for Fast BOM Item Selection ---
+@router.get("/dropdowns/grades", response_model=ApiResponse[list[str]])
+async def get_grades_dropdown(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.MASTERS_VIEW)),
+):
+    service = MasterService(db)
+    grades = await service.get_distinct_grades()
+    return ApiResponse(data=grades)
+
+
+@router.get("/dropdowns/sizes", response_model=ApiResponse[list[str]])
+async def get_sizes_dropdown(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.MASTERS_VIEW)),
+):
+    service = MasterService(db)
+    sizes = await service.get_distinct_sizes()
+    return ApiResponse(data=sizes)
+
+
+@router.get("/dropdowns/materials", response_model=ApiResponse[list[dict]])
+async def get_materials_dropdown(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.MASTERS_VIEW)),
+):
+    service = MasterService(db)
+    materials = await service.list_materials_dropdown()
+    return ApiResponse(data=materials)
+

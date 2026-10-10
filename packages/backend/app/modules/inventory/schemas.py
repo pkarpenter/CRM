@@ -140,3 +140,52 @@ class MaterialIssueResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class StoreCheckItemResponse(BaseModel):
+    id: str
+    store_check_id: str
+    bom_item_id: str
+    material_id: str
+    material_code: Optional[str] = None
+    material_name: Optional[str] = None
+    required_quantity: float
+    available_stock: float
+    reserved_stock: float
+    free_stock: float
+    shortage_quantity: float
+    availability_status: str
+    reservation_id: Optional[str] = None
+    purchase_requirement_item_id: Optional[str] = None
+    remarks: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class StoreCheckResponse(BaseModel):
+    id: str
+    bom_header_id: str
+    sales_order_id: str
+    status: str
+    checked_by: Optional[str] = None
+    checked_at: Optional[datetime] = None
+    completed_by: Optional[str] = None
+    completed_at: Optional[datetime] = None
+    remarks: Optional[str] = None
+    items: list[StoreCheckItemResponse] = []
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class StoreCheckItemUpdate(BaseModel):
+    remarks: Optional[str] = None
+    availability_status: Optional[str] = None
+
+
+class StoreCheckUpdate(BaseModel):
+    remarks: Optional[str] = None
+    status: Optional[str] = None

@@ -12,6 +12,8 @@ from app.modules.masters.schemas import MaterialResponse
 class BOMItemBase(BaseModel):
     item_number: int = Field(default=1, ge=1)
     material_id: str
+    part_number: Optional[str] = None
+    component_description: Optional[str] = None
     description: Optional[str] = None
     grade: Optional[str] = None
     size: Optional[str] = None
@@ -39,6 +41,8 @@ class BOMItemResponse(BOMItemBase):
 
 class BOMHeaderBase(BaseModel):
     sales_order_id: str
+    drawing_id: Optional[str] = None
+    bom_number: Optional[str] = None
     remarks: Optional[str] = None
 
 
@@ -48,6 +52,8 @@ class BOMHeaderCreate(BOMHeaderBase):
 
 class BOMHeaderUpdate(BaseModel):
     remarks: Optional[str] = None
+    status: Optional[str] = None
+    items: Optional[list[BOMItemCreate]] = None
 
 
 class BOMHeaderResponse(BOMHeaderBase):
@@ -56,6 +62,8 @@ class BOMHeaderResponse(BOMHeaderBase):
     status: str
     version: int
     is_validated: bool
+    completed_at: Optional[datetime] = None
+    approved_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
 
@@ -65,6 +73,7 @@ class BOMHeaderResponse(BOMHeaderBase):
 
 class BOMHeaderDetailResponse(BOMHeaderResponse):
     items: list[BOMItemResponse] = []
+
 
 
 class BOMStoreCheckItem(BaseModel):
