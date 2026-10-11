@@ -37,6 +37,31 @@ import { Modal } from "@/components/ui/Modal";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import { BOM, BOMItem, SalesOrder, Drawing } from "@/types";
 import api from "@/lib/api";
+import { AgGridReact } from "ag-grid-react";
+import {
+  AllCommunityModule,
+  ModuleRegistry,
+  ColDef,
+  themeQuartz,
+  colorSchemeDark,
+} from "ag-grid-community";
+
+ModuleRegistry.registerModules([AllCommunityModule]);
+
+const pitchBlackAgTheme = themeQuartz.withPart(colorSchemeDark).withParams({
+  backgroundColor: "#09090b",
+  foregroundColor: "#f4f4f5",
+  headerBackgroundColor: "#121215",
+  headerTextColor: "#a1a1aa",
+  borderColor: "#27272a",
+  rowBorder: true,
+  borderRadius: 12,
+  accentColor: "#f59e0b",
+  headerFontSize: 12,
+  fontSize: 12,
+  rowHeight: 52,
+  headerHeight: 42,
+});
 
 interface MasterMaterial {
   id: string;
@@ -51,7 +76,13 @@ export default function BOMPage() {
   // Data States
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([]);
   const [drawings, setDrawings] = useState<Drawing[]>([]);
-  const [selectedOrderId, setSelectedOrderId] = useState<string>("");
+  const [selectedOrderId, setSelectedOrderId] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      const urlParams = new URLSearchParams(window.location.search);
+      return urlParams.get("order_id") || localStorage.getItem("crm_bom_selected_order_id") || "";
+    }
+    return "";
+  });
   const [currentBom, setCurrentBom] = useState<BOM | null>(null);
 
   // Master Dropdown States (BR-4)
@@ -64,6 +95,7 @@ export default function BOMPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [checkingStore, setCheckingStore] = useState<boolean>(false);
   const [savingBom, setSavingBom] = useState<boolean>(false);
+  const [savingItemModal, setSavingItemModal] = useState<boolean>(false);
   const [completingBom, setCompletingBom] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
 
@@ -97,6 +129,41 @@ export default function BOMPage() {
   const showToast = (type: "success" | "error" | "info", text: string) => {
     setToastMessage({ type, text });
     setTimeout(() => setToastMessage(null), 5000);
+  };
+
+  // Helper to normalize BOM item fields so material name, code, etc. are always populated
+  const normalizeBomItems = useCallback((items: any[] = []): BOMItem[] => {
+    return items.map((it, idx) => ({
+      id: it.id || `item-${Date.now()}-${idx}`,
+      bom_header_id: it.bom_header_id || "",
+      item_number: it.item_number || idx + 1,
+      part_number: it.part_number || "",
+      component_description: it.component_description || it.description || "",
+      description: it.component_description || it.description || "",
+      material_id: it.material_id || it.material?.id || "",
+      material_code: it.material_code || it.material?.code || "",
+      material_name: it.material_name || it.material?.name || "",
+      grade: it.grade || it.material?.grade || "",
+      size: it.size || it.material?.size || "",
+      required_quantity: Number(it.required_quantity) || 1,
+      unit: it.unit || it.material?.unit?.symbol || "NOS",
+      available_stock: Number(it.available_stock) || 0,
+      reserved_stock: Number(it.reserved_stock) || 0,
+      shortage: Number(it.shortage) || 0,
+      availability_status: it.availability_status || "AVAILABLE",
+      remarks: it.remarks || "",
+    }));
+  }, []);
+
+  // Update selected order with URL & localStorage persistence
+  const handleSelectOrder = (orderId: string) => {
+    setSelectedOrderId(orderId);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("crm_bom_selected_order_id", orderId);
+      const url = new URL(window.location.href);
+      url.searchParams.set("order_id", orderId);
+      window.history.replaceState({}, "", url.toString());
+    }
   };
 
   // 1. Initial Load: Sales Orders, Drawings, Master Dropdowns
@@ -149,14 +216,31 @@ export default function BOMPage() {
         if (uList.length > 0) setMasterUnits(uList);
       }
 
-      // Default select the first order if none selected
-      if (ordersList.length > 0 && !selectedOrderId) {
+      // Restore previously selected order or choose the most appropriate default
+      const savedOrderId =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("order_id") ||
+            localStorage.getItem("crm_bom_selected_order_id")
+          : null;
+
+      const validSaved = savedOrderId && ordersList.some((o) => o.id === savedOrderId) ? savedOrderId : null;
+      const validCurrent = selectedOrderId && ordersList.some((o) => o.id === selectedOrderId) ? selectedOrderId : null;
+
+      if (validSaved) {
+        setSelectedOrderId(validSaved);
+      } else if (validCurrent) {
+        // Keep current selectedOrderId
+      } else if (ordersList.length > 0) {
         // Prefer an order with an approved drawing if available
         const approvedOrder = ordersList.find((so) => {
           const d = dwgList.find((dwg) => dwg.sales_order_id === so.id);
           return d && (d.status === "Approved" || d.status === "APPROVED");
         });
-        setSelectedOrderId(approvedOrder ? approvedOrder.id : ordersList[0].id);
+        const fallbackId = approvedOrder ? approvedOrder.id : ordersList[0].id;
+        setSelectedOrderId(fallbackId);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("crm_bom_selected_order_id", fallbackId);
+        }
       }
     } catch (err) {
       console.error("Error loading BOM initial data:", err);
@@ -181,56 +265,131 @@ export default function BOMPage() {
     }
   }, [loadInitialData]);
 
-  // 2. Load BOM for Selected Sales Order
-  const loadOrderBom = useCallback(async (orderId: string) => {
-    if (!orderId) return;
-    try {
-      const res = await api.get(`/bom/sales-order/${orderId}`);
-      if (res.data?.data) {
-        setCurrentBom(res.data.data);
-      } else {
-        // No BOM header exists yet - create a blank template in UI
-        const order = salesOrders.find((so) => so.id === orderId);
-        const dwg = drawings.find((d) => d.sales_order_id === orderId);
-        setCurrentBom({
-          id: "",
-          sales_order_id: orderId,
-          sales_order_number: order?.order_number || "",
-          drawing_id: dwg?.id,
-          drawing_number: dwg?.drawing_number,
-          drawing_status: dwg?.status,
-          product_description: order?.title || order?.product_description || "",
-          bom_number: `BOM-${order?.order_number || "NEW"}`,
-          status: "Pending",
-          version: 1,
-          has_shortage: false,
-          total_cost: 0,
-          created_at: new Date().toISOString(),
-          items: [],
-        });
+  // 2. Load BOM for Selected Sales Order (Server First, Cache Fallback)
+  const loadOrderBom = useCallback(
+    async (orderId: string) => {
+      if (!orderId) return;
+
+      // Check local storage cache as immediate fallback
+      let localCachedBom: BOM | null = null;
+      if (typeof window !== "undefined") {
+        const cached = localStorage.getItem(`crm_bom_${orderId}`);
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached);
+            if (parsed) {
+              localCachedBom = {
+                ...parsed,
+                items: normalizeBomItems(parsed.items || []),
+              };
+            }
+          } catch {}
+        }
       }
-    } catch (err: any) {
-      console.warn("No BOM found for order, setting template", err);
-      const order = salesOrders.find((so) => so.id === orderId);
-      const dwg = drawings.find((d) => d.sales_order_id === orderId);
-      setCurrentBom({
-        id: "",
-        sales_order_id: orderId,
-        sales_order_number: order?.order_number || "",
-        drawing_id: dwg?.id,
-        drawing_number: dwg?.drawing_number,
-        drawing_status: dwg?.status,
-        product_description: order?.title || "",
-        bom_number: `BOM-${order?.order_number || "NEW"}`,
-        status: "Pending",
-        version: 1,
-        has_shortage: false,
-        total_cost: 0,
-        created_at: new Date().toISOString(),
-        items: [],
-      });
-    }
-  }, [salesOrders, drawings]);
+
+      try {
+        const res = await api.get(`/bom/sales-order/${orderId}`);
+        if (res.data?.data) {
+          const serverBom = res.data.data;
+          const normalizedItems = normalizeBomItems(serverBom.items || []);
+          const fullServerBom: BOM = {
+            ...serverBom,
+            items: normalizedItems,
+          };
+
+          if (normalizedItems.length > 0) {
+            setCurrentBom(fullServerBom);
+            if (typeof window !== "undefined") {
+              localStorage.setItem(`crm_bom_${orderId}`, JSON.stringify(fullServerBom));
+            }
+          } else if (localCachedBom && localCachedBom.items && localCachedBom.items.length > 0) {
+            // Server has 0 items but local cache has newly added items: restore and background sync to DB
+            const mergedBom: BOM = {
+              ...localCachedBom,
+              id: serverBom.id || localCachedBom.id,
+              status: localCachedBom.status || serverBom.status,
+            };
+            setCurrentBom(mergedBom);
+            const payloadItems = mergedBom.items.map((it, idx) => ({
+              item_number: idx + 1,
+              part_number: it.part_number,
+              component_description: it.component_description || it.description || "",
+              description: it.component_description || it.description || "",
+              material_id: it.material_id,
+              grade: it.grade || "",
+              size: it.size || "",
+              required_quantity: Number(it.required_quantity) || 1,
+              unit: it.unit || "NOS",
+              remarks: it.remarks || "",
+            }));
+            if (mergedBom.id) {
+              api
+                .put(`/bom/${mergedBom.id}`, {
+                  remarks: mergedBom.remarks || "",
+                  items: payloadItems,
+                })
+                .catch((e) => console.warn("Background BOM sync warning:", e));
+            }
+          } else {
+            setCurrentBom(fullServerBom);
+            if (typeof window !== "undefined") {
+              localStorage.setItem(`crm_bom_${orderId}`, JSON.stringify(fullServerBom));
+            }
+          }
+        } else {
+          // No BOM returned from API for this order
+          if (localCachedBom) {
+            setCurrentBom(localCachedBom);
+          } else {
+            // Create a blank template in UI
+            const order = salesOrders.find((so) => so.id === orderId);
+            const dwg = drawings.find((d) => d.sales_order_id === orderId);
+            setCurrentBom({
+              id: "",
+              sales_order_id: orderId,
+              sales_order_number: order?.order_number || "",
+              drawing_id: dwg?.id,
+              drawing_number: dwg?.drawing_number,
+              drawing_status: dwg?.status,
+              product_description: order?.title || order?.product_description || "",
+              bom_number: `BOM-${order?.order_number || "NEW"}`,
+              status: "Pending",
+              version: 1,
+              has_shortage: false,
+              total_cost: 0,
+              created_at: new Date().toISOString(),
+              items: [],
+            });
+          }
+        }
+      } catch (err: any) {
+        console.warn("No BOM found for order, checking local fallback:", err);
+        if (localCachedBom) {
+          setCurrentBom(localCachedBom);
+        } else {
+          const order = salesOrders.find((so) => so.id === orderId);
+          const dwg = drawings.find((d) => d.sales_order_id === orderId);
+          setCurrentBom({
+            id: "",
+            sales_order_id: orderId,
+            sales_order_number: order?.order_number || "",
+            drawing_id: dwg?.id,
+            drawing_number: dwg?.drawing_number,
+            drawing_status: dwg?.status,
+            product_description: order?.title || "",
+            bom_number: `BOM-${order?.order_number || "NEW"}`,
+            status: "Pending",
+            version: 1,
+            has_shortage: false,
+            total_cost: 0,
+            created_at: new Date().toISOString(),
+            items: [],
+          });
+        }
+      }
+    },
+    [salesOrders, drawings, normalizeBomItems]
+  );
 
   useEffect(() => {
     if (selectedOrderId) {
@@ -282,24 +441,42 @@ export default function BOMPage() {
     });
   }, [currentBom, searchQuery, statusFilter]);
 
-  // Table me already added material_ids — ye form dropdown me nahi dikhne chahiye
-  const usedMaterialIds = useMemo(() => {
-    return new Set((currentBom?.items || []).map((it) => it.material_id).filter(Boolean));
-  }, [currentBom]);
+  // Table me already added materials — ye form dropdown me nahi dikhne chahiye
+  // In edit mode (editingItemIndex !== null), current row ka material exclude mat karo taaki field empty na dikhe
+  const { usedMaterialIds, usedMaterialCodes } = useMemo(() => {
+    const ids = new Set<string>();
+    const codes = new Set<string>();
 
-  // Only materials not yet in the table are shown in the form dropdown
-  // Edit mode me current item ka apna material visible rakho taaki value gayab na ho
+    (currentBom?.items || []).forEach((it, idx) => {
+      // In edit mode, allow the item currently being edited to keep its material
+      if (editingItemIndex !== null && idx === editingItemIndex) {
+        return;
+      }
+      if (it.material_id) ids.add(String(it.material_id).trim());
+      if ((it as any).material?.id) ids.add(String((it as any).material.id).trim());
+      if (it.material_code) codes.add(String(it.material_code).trim().toLowerCase());
+      if ((it as any).material?.code) codes.add(String((it as any).material.code).trim().toLowerCase());
+    });
+
+    return { usedMaterialIds: ids, usedMaterialCodes: codes };
+  }, [currentBom, editingItemIndex]);
+
+  // Only materials NOT YET IN THE TABLE are shown in the form dropdown
   const availableMasterMaterials = useMemo(() => {
-    return masterMaterials.filter((m) => !usedMaterialIds.has(m.id) || m.id === formItem.material_id);
-  }, [masterMaterials, usedMaterialIds, formItem.material_id]);
+    return masterMaterials.filter((m) => {
+      const idMatch = m.id && usedMaterialIds.has(String(m.id).trim());
+      const codeMatch = m.code && usedMaterialCodes.has(String(m.code).trim().toLowerCase());
+      return !idMatch && !codeMatch;
+    });
+  }, [masterMaterials, usedMaterialIds, usedMaterialCodes]);
 
-  // Master Material Selector Handler (Auto-fill Grade, Size, Unit)
+  // Master Material Selector Handler (Auto-fill Grade, Size, Unit, Description)
   const handleMaterialSelect = (materialId: string) => {
     const mat = masterMaterials.find((m) => m.id === materialId);
     if (!mat) {
       setFormItem((prev) => ({
         ...prev,
-        material_id: materialId,
+        material_id: "",
         material_code: "",
         material_name: "",
       }));
@@ -315,6 +492,7 @@ export default function BOMPage() {
         material_id: mat.id,
         material_code: mat.code,
         material_name: mat.name,
+        component_description: prev.component_description || mat.name,
         grade: mat.grade || prev.grade || "",
         size: mat.size || prev.size || "",
         unit: mat.unit || prev.unit || "NOS",
@@ -339,19 +517,26 @@ export default function BOMPage() {
 
   // Open Add Item Modal — default-select from materials not yet in the table
   const handleOpenAddItem = () => {
-    const notYetAdded = masterMaterials.filter(
-      (m) => !(currentBom?.items || []).some((it) => it.material_id === m.id)
+    setEditingItemIndex(null);
+
+    // Filter available materials strictly
+    const currentUsedIds = new Set((currentBom?.items || []).map((it) => it.material_id || (it as any).material?.id).filter(Boolean));
+    const currentUsedCodes = new Set((currentBom?.items || []).map((it) => it.material_code || (it as any).material?.code).filter(Boolean).map(c => String(c).toLowerCase()));
+    const remainingMaterials = masterMaterials.filter(
+      (m) => !currentUsedIds.has(m.id) && !currentUsedCodes.has(String(m.code).toLowerCase())
     );
-    if (masterMaterials.length > 0 && notYetAdded.length === 0) {
+
+    if (masterMaterials.length > 0 && remainingMaterials.length === 0) {
       showToast("info", "All master materials are already added in the BOM table.");
       return;
     }
-    const defaultMat = notYetAdded[0] || masterMaterials[0];
+
+    const defaultMat = remainingMaterials[0] || null;
     const nextItemNumber = (currentBom?.items?.length || 0) + 1;
     setFormItem({
       item_number: nextItemNumber,
       part_number: `PRT-${selectedOrder?.order_number?.replace("SO-", "") || "01"}-${String(nextItemNumber).padStart(2, "0")}`,
-      component_description: "",
+      component_description: defaultMat?.name || "",
       material_id: defaultMat?.id || "",
       material_code: defaultMat?.code || "",
       material_name: defaultMat?.name || "",
@@ -364,36 +549,41 @@ export default function BOMPage() {
       availability_status: "SHORTAGE",
       remarks: "",
     });
-    setEditingItemIndex(null);
     setIsItemModalOpen(true);
   };
 
   // Open Edit Item Modal
   const handleOpenEditItem = (item: BOMItem, index: number) => {
-    setFormItem({ ...item });
     setEditingItemIndex(index);
+    setFormItem({ ...item });
     setIsItemModalOpen(true);
   };
 
-  // Save Item (Add or Update in local BOM state)
-  const handleSaveItemModal = () => {
+  // Save Item (Add or Update in BOM with Immediate Server & Local Storage Persistence)
+  const handleSaveItemModal = async () => {
     if (!formItem.component_description && !formItem.material_name) {
       showToast("error", "Component description or Material is required");
       return;
     }
 
-    if (!formItem.material_id && masterMaterials.length > 0) {
-      formItem.material_id = masterMaterials[0].id;
-      formItem.material_code = masterMaterials[0].code;
-      formItem.material_name = masterMaterials[0].name;
+    if (!formItem.material_id && availableMasterMaterials.length > 0) {
+      formItem.material_id = availableMasterMaterials[0].id;
+      formItem.material_code = availableMasterMaterials[0].code;
+      formItem.material_name = availableMasterMaterials[0].name;
     }
 
-    // Duplicate guard: jo material table me hai vo dobara add na ho
-    // Edit mode me apne khud ke index ko ignore karo
-    const duplicateIndex = (currentBom?.items || []).findIndex(
-      (it, idx) => it.material_id && it.material_id === formItem.material_id && idx !== editingItemIndex
-    );
-    if (duplicateIndex !== -1) {
+    // Duplicate guard: check if material is already added (ignore in edit mode for current item)
+    const duplicate = (currentBom?.items || []).find((it, idx) => {
+      if (editingItemIndex !== null && idx === editingItemIndex) return false;
+      const sameId = it.material_id && formItem.material_id && it.material_id === formItem.material_id;
+      const sameCode =
+        it.material_code &&
+        formItem.material_code &&
+        String(it.material_code).toLowerCase() === String(formItem.material_code).toLowerCase();
+      return sameId || sameCode;
+    });
+
+    if (duplicate) {
       showToast("error", "This material is already added in the BOM table. Please select a different material.");
       return;
     }
@@ -429,34 +619,328 @@ export default function BOMPage() {
     // Recalculate status & shortage
     const hasShortage = updatedItems.some((it) => (it.shortage || 0) > 0);
 
-    setCurrentBom((prev) =>
-      prev
-        ? {
-            ...prev,
-            status: prev.status === "Pending" ? "In Preparation" : prev.status,
-            items: updatedItems,
-            has_shortage: hasShortage,
-          }
-        : null
+    const localUpdatedBom: BOM = currentBom
+      ? {
+          ...currentBom,
+          status: currentBom.status === "Pending" ? "In Preparation" : currentBom.status,
+          items: updatedItems,
+          has_shortage: hasShortage,
+        }
+      : {
+          id: "",
+          sales_order_id: selectedOrderId,
+          sales_order_number: selectedOrder?.order_number || "",
+          drawing_id: selectedDrawing?.id,
+          drawing_number: selectedDrawing?.drawing_number,
+          bom_number: `BOM-${selectedOrder?.order_number || "NEW"}`,
+          status: "In Preparation",
+          version: 1,
+          has_shortage: hasShortage,
+          created_at: new Date().toISOString(),
+          items: updatedItems,
+        };
+
+    // 1. Immediately update UI & local storage cache so there is 0ms delay
+    setCurrentBom(localUpdatedBom);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(localUpdatedBom));
+    }
+    setIsItemModalOpen(false);
+    showToast(
+      "success",
+      `Item #${newItem.item_number} ${editingItemIndex !== null ? "updated" : "added"} and saved!`
     );
 
-    setIsItemModalOpen(false);
-    showToast("success", `Item #${newItem.item_number} ${editingItemIndex !== null ? "updated" : "added"}`);
+    try {
+      const payloadItems = updatedItems.map((it, idx) => ({
+        item_number: idx + 1,
+        part_number: it.part_number,
+        component_description: it.component_description || it.description || "",
+        description: it.component_description || it.description || "",
+        material_id: it.material_id,
+        grade: it.grade || "",
+        size: it.size || "",
+        required_quantity: Number(it.required_quantity) || 1,
+        unit: it.unit || "NOS",
+        remarks: it.remarks || "",
+      }));
+
+      let savedBom: BOM | null = null;
+      if (currentBom?.id) {
+        const res = await api.put(`/bom/${currentBom.id}`, {
+          remarks: currentBom.remarks || "",
+          items: payloadItems,
+        });
+        savedBom = res.data?.data;
+      } else {
+        const res = await api.post("/bom", {
+          sales_order_id: selectedOrderId,
+          remarks: currentBom?.remarks || "",
+          items: payloadItems,
+        });
+        savedBom = res.data?.data;
+      }
+
+      if (savedBom) {
+        const normalized = {
+          ...savedBom,
+          items: normalizeBomItems(savedBom.items || []),
+        };
+        setCurrentBom(normalized);
+        if (typeof window !== "undefined") {
+          localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(normalized));
+        }
+      }
+    } catch (err: any) {
+      console.warn("Backend persistence warning for BOM item:", err);
+      const msg = err.response?.data?.error?.message || err.response?.data?.detail || "Saved locally";
+      showToast("info", `Item saved locally. ${msg}`);
+    }
   };
 
-  // Delete Line Item
-  const handleDeleteItem = (index: number) => {
+  // Delete Line Item (with Immediate Server & Local Persistence)
+  const handleDeleteItem = async (index: number) => {
     if (!currentBom?.items) return;
     const updated = currentBom.items.filter((_, idx) => idx !== index);
     const renumbered = updated.map((it, idx) => ({ ...it, item_number: idx + 1 }));
     const hasShortage = renumbered.some((it) => (it.shortage || 0) > 0);
-    setCurrentBom({
+
+    const localUpdatedBom: BOM = {
       ...currentBom,
       items: renumbered,
       has_shortage: hasShortage,
-    });
+    };
+    setCurrentBom(localUpdatedBom);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(localUpdatedBom));
+    }
+
+    const payloadItems = renumbered.map((it, idx) => ({
+      item_number: idx + 1,
+      part_number: it.part_number,
+      component_description: it.component_description || it.description || "",
+      description: it.component_description || it.description || "",
+      material_id: it.material_id,
+      grade: it.grade || "",
+      size: it.size || "",
+      required_quantity: Number(it.required_quantity) || 1,
+      unit: it.unit || "NOS",
+      remarks: it.remarks || "",
+    }));
+
+    if (currentBom.id) {
+      try {
+        const res = await api.put(`/bom/${currentBom.id}`, {
+          remarks: currentBom.remarks || "",
+          items: payloadItems,
+        });
+        if (res.data?.data) {
+          const normalized = {
+            ...res.data.data,
+            items: normalizeBomItems(res.data.data.items || []),
+          };
+          setCurrentBom(normalized);
+          if (typeof window !== "undefined") {
+            localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(normalized));
+          }
+        }
+      } catch (err) {
+        console.warn("Delete item backend sync warning:", err);
+      }
+    }
     showToast("info", "Line item removed");
   };
+
+  const defaultColDef = useMemo<ColDef>(
+    () => ({
+      sortable: true,
+      filter: true,
+      resizable: true,
+    }),
+    []
+  );
+
+  const columnDefs = useMemo<ColDef<BOMItem>[]>(
+    () => [
+      {
+        headerName: "Item #",
+        field: "item_number",
+        width: 85,
+        pinned: "left",
+        cellClass: "font-mono text-zinc-400 font-semibold flex items-center justify-center",
+        headerClass: "text-center",
+      },
+      {
+        headerName: "Component Description",
+        field: "component_description",
+        minWidth: 200,
+        flex: 2,
+        cellClass: "font-semibold text-zinc-100 flex items-center",
+        valueGetter: (params) => params.data?.component_description || params.data?.description || "—",
+      },
+      {
+        headerName: "Part Number",
+        field: "part_number",
+        width: 140,
+        cellRenderer: (params: any) => (
+          <span className="font-mono font-medium text-amber-400 flex items-center h-full">
+            {params.value || "—"}
+          </span>
+        ),
+      },
+      {
+        headerName: "Material",
+        field: "material_name",
+        minWidth: 170,
+        flex: 1.5,
+        cellRenderer: (params: any) => {
+          const item = params.data;
+          if (!item) return null;
+          return (
+            <div className="flex flex-col justify-center leading-tight py-1">
+              <span className="font-semibold text-zinc-200 truncate">
+                {item.material_name || "Custom Material"}
+              </span>
+              {item.material_code && (
+                <span className="font-mono text-[10px] text-zinc-500 truncate">{item.material_code}</span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Grade",
+        field: "grade",
+        width: 110,
+        cellRenderer: (params: any) =>
+          params.value ? (
+            <div className="flex items-center h-full">
+              <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono text-[11px] border border-zinc-700/60">
+                {params.value}
+              </span>
+            </div>
+          ) : (
+            <span className="text-zinc-500 flex items-center h-full">—</span>
+          ),
+      },
+      {
+        headerName: "Size",
+        field: "size",
+        width: 110,
+        cellClass: "text-zinc-300 font-medium flex items-center",
+        valueFormatter: (params) => params.value || "—",
+      },
+      {
+        headerName: "Req. Qty",
+        field: "required_quantity",
+        width: 105,
+        type: "numericColumn",
+        cellClass: "font-bold text-zinc-100 flex items-center justify-end",
+      },
+      {
+        headerName: "Unit",
+        field: "unit",
+        width: 85,
+        cellClass: "font-mono text-zinc-400 flex items-center justify-center",
+        headerClass: "text-center",
+        valueFormatter: (params) => params.value || "NOS",
+      },
+      {
+        headerName: "Available Stock",
+        field: "available_stock",
+        width: 125,
+        type: "numericColumn",
+        cellClass: "font-mono text-zinc-300 flex items-center justify-end",
+        valueFormatter: (params) => String(params.value ?? 0),
+      },
+      {
+        headerName: "Shortage Qty",
+        field: "shortage",
+        width: 120,
+        type: "numericColumn",
+        cellRenderer: (params: any) => {
+          const item = params.data;
+          const isShortage = (item?.shortage || 0) > 0 || item?.availability_status === "SHORTAGE";
+          return (
+            <div className="flex items-center justify-end h-full">
+              {isShortage ? (
+                <span className="font-mono font-bold text-rose-400">+{item?.shortage}</span>
+              ) : (
+                <span className="font-mono font-bold text-emerald-400">0</span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Store Status",
+        field: "availability_status",
+        width: 130,
+        cellClass: "flex items-center justify-center",
+        headerClass: "text-center",
+        cellRenderer: (params: any) => {
+          const item = params.data;
+          const isShortage = (item?.shortage || 0) > 0 || item?.availability_status === "SHORTAGE";
+          return (
+            <div className="flex items-center justify-center h-full">
+              {isShortage ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                  SHORTAGE
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  AVAILABLE
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Remarks",
+        field: "remarks",
+        minWidth: 130,
+        flex: 1,
+        cellClass: "text-zinc-400 text-[11px] truncate flex items-center",
+        valueFormatter: (params) => params.value || "—",
+      },
+      {
+        headerName: "Actions",
+        width: 100,
+        pinned: "right",
+        cellClass: "flex items-center justify-center",
+        headerClass: "text-center",
+        sortable: false,
+        filter: false,
+        cellRenderer: (params: any) => {
+          const idx = params.node?.rowIndex;
+          const item = params.data;
+          const disabled = !isDrawingApproved || currentBom?.status === "Completed";
+          return (
+            <div className="flex items-center justify-center gap-1.5 h-full">
+              <button
+                onClick={() => handleOpenEditItem(item, idx ?? 0)}
+                disabled={disabled}
+                className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-amber-400 disabled:opacity-30 transition-colors"
+                title="Edit Item"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => handleDeleteItem(idx ?? 0)}
+                disabled={disabled}
+                className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-rose-400 disabled:opacity-30 transition-colors"
+                title="Delete Item"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          );
+        },
+      },
+    ],
+    [isDrawingApproved, currentBom?.status, handleOpenEditItem, handleDeleteItem]
+  );
 
   // Save BOM to Backend
   const handleSaveBom = async () => {
@@ -471,33 +955,43 @@ export default function BOMPage() {
       const payloadItems = (currentBom?.items || []).map((it, idx) => ({
         item_number: idx + 1,
         part_number: it.part_number,
-        component_description: it.component_description,
-        description: it.component_description,
+        component_description: it.component_description || it.description || "",
+        description: it.component_description || it.description || "",
         material_id: it.material_id,
-        grade: it.grade,
-        size: it.size,
-        required_quantity: it.required_quantity,
+        grade: it.grade || "",
+        size: it.size || "",
+        required_quantity: Number(it.required_quantity) || 1,
         unit: it.unit || "NOS",
-        remarks: it.remarks,
+        remarks: it.remarks || "",
       }));
 
+      let savedBom: BOM | null = null;
       if (currentBom?.id) {
         // Update existing BOM
         const res = await api.put(`/bom/${currentBom.id}`, {
-          remarks: currentBom.remarks,
+          remarks: currentBom.remarks || "",
           items: payloadItems,
         });
-        setCurrentBom(res.data.data);
-        showToast("success", "BOM saved successfully!");
+        savedBom = res.data?.data;
       } else {
-        // Create new BOM
         const res = await api.post("/bom", {
           sales_order_id: selectedOrderId,
           remarks: currentBom?.remarks || "",
           items: payloadItems,
         });
-        setCurrentBom(res.data.data);
-        showToast("success", "BOM created and saved successfully!");
+        savedBom = res.data?.data;
+      }
+
+      if (savedBom) {
+        const normalized = {
+          ...savedBom,
+          items: normalizeBomItems(savedBom.items || []),
+        };
+        setCurrentBom(normalized);
+        if (typeof window !== "undefined") {
+          localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(normalized));
+        }
+        showToast("success", "BOM saved successfully!");
       }
     } catch (err: any) {
       const msg = err.response?.data?.error?.message || err.response?.data?.detail || "Failed to save BOM";
@@ -547,7 +1041,14 @@ export default function BOMPage() {
     setCompletingBom(true);
     try {
       const res = await api.post(`/bom/${currentBom.id}/complete`);
-      setCurrentBom(res.data.data);
+      const normalized = {
+        ...res.data.data,
+        items: normalizeBomItems(res.data.data?.items || []),
+      };
+      setCurrentBom(normalized);
+      if (typeof window !== "undefined") {
+        localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(normalized));
+      }
       setIsCompleteModalOpen(false);
       showToast("success", "BOM Completed! Order has been automatically sent to STORE for material allocation (SLA: 1 day).");
       // Refresh order list to reflect STORE_CHECK status
@@ -708,17 +1209,16 @@ export default function BOMPage() {
         </div>
       </div>
 
-      {/* Sales Order Selector & Workflow State Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-        {/* Sales Order Selector */}
-        <div className="p-4 rounded-2xl bg-zinc-950/80 border border-zinc-800/80 flex flex-col justify-between">
-          <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-1">
+      {/* Active Sales Order Bar */}
+      <div className="p-3.5 px-4 rounded-2xl bg-zinc-950/80 border border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
             Active Sales Order
           </label>
           <select
             value={selectedOrderId}
-            onChange={(e) => setSelectedOrderId(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700/70 text-zinc-100 text-xs font-semibold focus:outline-none focus:border-amber-500"
+            onChange={(e) => handleSelectOrder(e.target.value)}
+            className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700/70 text-zinc-100 text-xs font-semibold focus:outline-none focus:border-amber-500 min-w-[280px]"
           >
             {salesOrders.map((so) => (
               <option key={so.id} value={so.id}>
@@ -726,116 +1226,32 @@ export default function BOMPage() {
               </option>
             ))}
           </select>
-          <div className="mt-2 text-[11px] text-zinc-400 flex items-center justify-between">
-            <span>Customer: <strong className="text-zinc-200">{selectedOrder?.customer_name || "N/A"}</strong></span>
-            <span>Qty: <strong className="text-zinc-200">{selectedOrder?.quantity || 1}</strong></span>
-          </div>
         </div>
-
-        {/* Associated Drawing Card */}
-        <div className="p-4 rounded-2xl bg-zinc-950/80 border border-zinc-800/80 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-              GA / Fabrication Drawing
+        <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400">
+          <span>Customer: <strong className="text-zinc-200">{selectedOrder?.customer_name || "N/A"}</strong></span>
+          <span>Qty: <strong className="text-zinc-200">{selectedOrder?.quantity || 1}</strong></span>
+          {selectedDrawing?.drawing_number && (
+            <span className="font-mono text-zinc-300">
+              Drawing: <strong className="text-amber-400">{selectedDrawing.drawing_number}</strong> ({selectedDrawing.current_revision || "Rev A"})
             </span>
-            <Link
-              href="/design"
-              className="text-[11px] text-amber-400 hover:text-amber-300 font-semibold flex items-center gap-1"
-            >
-              Design Studio <ChevronRight className="w-3 h-3" />
-            </Link>
-          </div>
-          <div>
-            <div className="text-sm font-mono font-bold text-zinc-100 mt-1">
-              {selectedDrawing?.drawing_number || "No Drawing Created"}
-            </div>
-            <div className="text-xs text-zinc-400 truncate">
-              {selectedDrawing?.title || "Waiting for Design task start"}
-            </div>
-          </div>
-          <div className="flex items-center gap-2 mt-1">
-            <span className="text-[11px] text-zinc-400">Status:</span>
-            <StatusBadge status={selectedDrawing?.status || "Pending"} />
-            {selectedDrawing?.current_revision && (
-              <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">
-                {selectedDrawing.current_revision}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* BOM Number & Status Card */}
-        <div className="p-4 rounded-2xl bg-zinc-950/80 border border-zinc-800/80 flex flex-col justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            BOM Reference
-          </span>
-          <div>
-            <div className="text-sm font-mono font-extrabold text-amber-400 mt-1">
-              {currentBom?.bom_number || `BOM-${selectedOrder?.order_number || "PENDING"}`}
-            </div>
-            <div className="text-xs text-zinc-400">
-              Product: <span className="text-zinc-200 font-medium">{selectedOrder?.title || "Custom Equipment"}</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 mt-1">
-            <span className="text-[11px] text-zinc-400">BOM Stage:</span>
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                currentBom?.status === "Completed"
-                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                  : currentBom?.status === "In Preparation"
-                  ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
-                  : "bg-zinc-800 text-zinc-300 border-zinc-700"
-              }`}
-            >
-              {currentBom?.status || "Pending"}
-            </span>
-          </div>
-        </div>
-
-        {/* Workflow Hand-off Destination */}
-        <div className="p-4 rounded-2xl bg-zinc-950/80 border border-zinc-800/80 flex flex-col justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            Next Workflow Hand-off
-          </span>
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400">
-              <Boxes className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-zinc-100">STORE Department</div>
-              <div className="text-[11px] text-zinc-400">
-                {currentBom?.status === "Completed" ? (
-                  <span className="text-emerald-400 font-semibold">Active in Store Check</span>
-                ) : (
-                  <span>Triggered upon BOM completion</span>
-                )}
-              </div>
-            </div>
-          </div>
-          <div className="text-[11px] text-zinc-500">
-            Store SLA: <strong>1 Day</strong> for stock reservation
-          </div>
+          )}
         </div>
       </div>
 
-      {/* BR-1: BUSINESS RULE ENFORCEMENT BANNER */}
-      {!isDrawingApproved ? (
-        <div className="p-5 rounded-2xl bg-rose-950/30 border border-rose-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg shadow-rose-950/30">
+      {/* BR-1: BUSINESS RULE ENFORCEMENT BANNER (ONLY IF LOCKED) */}
+      {!isDrawingApproved && (
+        <div className="p-4 rounded-2xl bg-rose-950/30 border border-rose-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg shadow-rose-950/30">
           <div className="flex items-start gap-3.5">
             <div className="p-2.5 rounded-xl bg-rose-500/20 text-rose-300 flex-shrink-0 mt-0.5">
-              <Lock className="w-6 h-6" />
+              <Lock className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-rose-200">
-                  BOM Stage is Locked (Business Rule BR-1)
+                <h3 className="text-xs font-bold text-rose-200">
+                  BOM Stage is Locked (Drawing Status: {selectedDrawing?.status || "Pending / Missing"})
                 </h3>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/30 text-rose-100 uppercase">
-                  Drawing Status: {selectedDrawing?.status || "Pending / Missing"}
-                </span>
               </div>
-              <p className="text-xs text-zinc-300 mt-1 max-w-2xl">
+              <p className="text-[11px] text-zinc-300 mt-0.5 max-w-2xl">
                 BOM preparation is locked until Drawing Status = <strong>Approved</strong>. Line item modifications,
                 saving, and routing to Store are disabled until the Design department completes drawing approval.
               </p>
@@ -843,65 +1259,33 @@ export default function BOMPage() {
           </div>
           <Link
             href="/design"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs whitespace-nowrap transition-colors shadow-md shadow-rose-600/30 self-start sm:self-center"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs whitespace-nowrap transition-colors shadow-md shadow-rose-600/30 self-start sm:self-center"
           >
-            Review & Approve in Design <ArrowRight className="w-4 h-4" />
+            Review & Approve in Design <ArrowRight className="w-3.5 h-3.5" />
           </Link>
-        </div>
-      ) : (
-        <div className="p-4 rounded-2xl bg-emerald-950/25 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 flex-shrink-0">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-xs font-bold text-emerald-300">
-                  Drawing Status: Approved • BOM Stage Unlocked
-                </h3>
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-500/20 text-emerald-200">
-                  {selectedDrawing?.drawing_number} (Rev {selectedDrawing?.current_revision})
-                </span>
-              </div>
-              <p className="text-[11px] text-zinc-400 mt-0.5">
-                BOM Task auto-created with 1-day SLA. Populate hardware & component specifications below.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 text-xs text-zinc-400 self-start sm:self-center">
-            <span>Approved: <strong className="text-zinc-200">{formatDate(selectedDrawing?.approved_at || "")}</strong></span>
-          </div>
         </div>
       )}
 
-      {/* KPI Stat Metrics */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-zinc-950/60 border border-zinc-800/80">
+      {/* KPI Stat Metrics (3 Clean Metric Cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="p-4 rounded-2xl bg-zinc-950/60 border border-zinc-800/80 shadow-md">
           <div className="text-[11px] text-zinc-400 uppercase tracking-wider font-semibold">Total Line Items</div>
           <div className="text-2xl font-bold text-zinc-100 mt-1">{totalItems}</div>
           <div className="text-[11px] text-zinc-500 mt-0.5">Components & raw materials</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-zinc-950/60 border border-zinc-800/80">
+        <div className="p-4 rounded-2xl bg-zinc-950/60 border border-zinc-800/80 shadow-md">
           <div className="text-[11px] text-emerald-400 uppercase tracking-wider font-semibold">Ready in Store</div>
           <div className="text-2xl font-bold text-emerald-400 mt-1">{availableItemsCount}</div>
           <div className="text-[11px] text-zinc-500 mt-0.5">Free stock covers required qty</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-zinc-950/60 border border-zinc-800/80">
+        <div className="p-4 rounded-2xl bg-zinc-950/60 border border-zinc-800/80 shadow-md">
           <div className="text-[11px] text-rose-400 uppercase tracking-wider font-semibold">Warehouse Shortages</div>
           <div className="text-2xl font-bold text-rose-400 mt-1">{shortageItems.length}</div>
           <div className="text-[11px] text-zinc-500 mt-0.5">
             {shortageItems.length > 0 ? "Requires purchase requisition" : "No shortages"}
           </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-zinc-950/60 border border-zinc-800/80">
-          <div className="text-[11px] text-indigo-400 uppercase tracking-wider font-semibold">Workflow Status</div>
-          <div className="text-base font-bold text-indigo-300 mt-1 truncate">
-            {currentBom?.status === "Completed" ? "Routed to Store" : "BOM In Preparation"}
-          </div>
-          <div className="text-[11px] text-zinc-500 mt-0.5">Auto-handoff on complete</div>
         </div>
       </div>
 
@@ -929,7 +1313,7 @@ export default function BOMPage() {
       )}
 
       {/* BOM Items Table Section */}
-      <div className="p-6 rounded-2xl bg-zinc-950/80 border border-zinc-800/80 space-y-4">
+      <div className="p-6 rounded-2xl bg-zinc-950/80 border border-zinc-800/80 space-y-4 shadow-xl">
         {/* Table Header Controls */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-zinc-800">
           <div>
@@ -959,7 +1343,7 @@ export default function BOMPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700/60 text-zinc-200 text-xs focus:outline-none"
+              className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700/60 text-zinc-200 text-xs focus:outline-none focus:border-amber-500"
             >
               <option value="ALL">All Items</option>
               <option value="SHORTAGE">Shortages Only</option>
@@ -977,127 +1361,19 @@ export default function BOMPage() {
           </div>
         </div>
 
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-zinc-800 text-zinc-400 uppercase tracking-wider text-[11px]">
-                <th className="py-3 px-3">Item #</th>
-                <th className="py-3 px-3">Component Description</th>
-                <th className="py-3 px-3">Part Number</th>
-                <th className="py-3 px-3">Material</th>
-                <th className="py-3 px-3">Material Grade</th>
-                <th className="py-3 px-3">Size</th>
-                <th className="py-3 px-3 text-right">Required Qty</th>
-                <th className="py-3 px-3 text-center">Unit</th>
-                <th className="py-3 px-3 text-right">Available Stock</th>
-                <th className="py-3 px-3 text-right">Shortage Qty</th>
-                <th className="py-3 px-3 text-center">Store Status</th>
-                <th className="py-3 px-3">Remarks</th>
-                <th className="py-3 px-3 text-center">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800/60 text-zinc-200">
-              {filteredItems.length === 0 ? (
-                <tr>
-                  <td colSpan={13} className="py-12 text-center text-zinc-500">
-                    <Boxes className="w-10 h-10 mx-auto mb-2 text-zinc-600 opacity-60" />
-                    <p className="text-xs font-semibold text-zinc-400">No BOM items found</p>
-                    <p className="text-[11px] text-zinc-600 mt-1">
-                      {!isDrawingApproved
-                        ? "BOM stage is locked until Drawing is Approved"
-                        : "Click 'Add Line Item' above to populate component specifications."}
-                    </p>
-                  </td>
-                </tr>
-              ) : (
-                filteredItems.map((item, idx) => {
-                  const isShortage = (item.shortage || 0) > 0 || item.availability_status === "SHORTAGE";
-                  return (
-                    <tr key={item.id || idx} className="hover:bg-zinc-900/50 transition-colors">
-                      <td className="py-3 px-3 font-mono text-zinc-400 font-semibold">{item.item_number}</td>
-                      <td className="py-3 px-3 font-semibold text-zinc-100 max-w-[200px] truncate">
-                        {item.component_description || item.description || "N/A"}
-                      </td>
-                      <td className="py-3 px-3 font-mono font-medium text-amber-300">
-                        {item.part_number || "—"}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="font-semibold text-zinc-200">
-                          {item.material_name || "Custom Material"}
-                        </div>
-                        {item.material_code && (
-                          <div className="font-mono text-[10px] text-zinc-500">{item.material_code}</div>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 font-medium text-zinc-300">
-                        {item.grade ? (
-                          <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono text-[11px]">
-                            {item.grade}
-                          </span>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className="py-3 px-3 font-medium text-zinc-300">
-                        {item.size || "—"}
-                      </td>
-                      <td className="py-3 px-3 text-right font-bold text-zinc-100">
-                        {item.required_quantity}
-                      </td>
-                      <td className="py-3 px-3 text-center font-mono text-zinc-400">
-                        {item.unit || "NOS"}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono text-zinc-300">
-                        {item.available_stock || 0}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold">
-                        {isShortage ? (
-                          <span className="text-rose-400">+{item.shortage}</span>
-                        ) : (
-                          <span className="text-emerald-400">0</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-center">
-                        {isShortage ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                            SHORTAGE
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                            AVAILABLE
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-zinc-400 text-[11px] max-w-[150px] truncate">
-                        {item.remarks || "—"}
-                      </td>
-                      <td className="py-3 px-3 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            onClick={() => handleOpenEditItem(item, idx)}
-                            disabled={!isDrawingApproved || currentBom?.status === "Completed"}
-                            className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-amber-400 disabled:opacity-30 transition-colors"
-                            title="Edit Item"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteItem(idx)}
-                            disabled={!isDrawingApproved || currentBom?.status === "Completed"}
-                            className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-rose-400 disabled:opacity-30 transition-colors"
-                            title="Delete Item"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+        {/* AG-GRID Container */}
+        <div className="w-full h-[520px] rounded-2xl overflow-hidden border border-zinc-800/90 bg-zinc-950 shadow-2xl">
+          <AgGridReact<BOMItem>
+            rowData={filteredItems}
+            columnDefs={columnDefs}
+            theme={pitchBlackAgTheme}
+            defaultColDef={defaultColDef}
+            pagination={true}
+            paginationPageSize={10}
+            paginationPageSizeSelector={[10, 25, 50, 100]}
+            rowSelection="single"
+            animateRows={true}
+          />
         </div>
       </div>
 
@@ -1287,9 +1563,18 @@ export default function BOMPage() {
             </button>
             <button
               onClick={handleSaveItemModal}
-              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold transition-colors shadow-md shadow-amber-600/30"
+              disabled={savingItemModal}
+              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-bold transition-colors shadow-md shadow-amber-600/30 flex items-center gap-2"
             >
-              {editingItemIndex !== null ? "Update Line Item" : "Add to BOM"}
+              {savingItemModal ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Saving...
+                </>
+              ) : editingItemIndex !== null ? (
+                "Update Line Item"
+              ) : (
+                "Add to BOM"
+              )}
             </button>
           </div>
         </div>

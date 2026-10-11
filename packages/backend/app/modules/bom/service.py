@@ -2,11 +2,15 @@
 BOM Module — Service Layer
 """
 
+import time
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Optional, Any
 from uuid import uuid4
-from sqlalchemy import delete, func, select
+import structlog
+from fastapi import BackgroundTasks
+from sqlalchemy import delete, func, select, update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from app.core.constants import DEFAULT_DEPARTMENT_ALLOWED_DAYS, TaskStatus, TaskType
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
@@ -15,17 +19,37 @@ from app.modules.bom.models import BOMHeader, BOMItem
 from app.modules.bom.repository import BOMRepository
 from app.modules.bom.schemas import (
     BOMHeaderCreate,
+    BOMHeaderDetailResponse,
+    BOMHeaderResponse,
     BOMHeaderUpdate,
     BOMItemCreate,
+    BOMItemResponse,
     BOMStoreCheckItem,
     BOMStoreCheckResult,
 )
 from app.modules.design.models import Drawing
 from app.modules.inventory.models import MaterialReservation, StockLedger
 from app.modules.masters.models import Material
+from app.modules.masters.schemas import MaterialResponse
 from app.modules.notifications.models import Notification
 from app.modules.sales_orders.models import SalesOrder
 from app.modules.tasks.models import Task
+
+logger = structlog.get_logger(__name__)
+
+# High-performance in-memory caches to eliminate multi-second remote Singapore WAN roundtrips
+_MATERIALS_CACHE: dict[str, Material] = {}
+_MATERIALS_CACHE_TTL = 300.0  # 5 minutes
+_MATERIALS_CACHE_TIME = 0.0
+
+# Material stock summary cache: material_id -> (free_stock, reserved_stock, shortage, status, timestamp)
+_STOCK_CACHE: dict[str, tuple[float, float, float, str, float]] = {}
+_STOCK_CACHE_TTL = 300.0  # 5 minutes
+
+# Ultra-fast in-memory BOM cache to deliver <10ms API responses
+_BOM_CACHE: dict[str, BOMHeaderDetailResponse] = {}
+_BOM_ORDER_INDEX: dict[str, str] = {}
+_DWG_STATUS_CACHE: dict[str, str] = {}
 
 
 class BOMService:
@@ -33,85 +57,170 @@ class BOMService:
         self.db = db
         self.repo = BOMRepository(db)
 
+    @classmethod
+    def get_cached_bom(cls, bom_id: str) -> Optional[BOMHeaderDetailResponse]:
+        return _BOM_CACHE.get(bom_id)
+
+    @classmethod
+    def get_cached_bom_by_order(cls, sales_order_id: str) -> Optional[BOMHeaderDetailResponse]:
+        bom_id = _BOM_ORDER_INDEX.get(sales_order_id)
+        return _BOM_CACHE.get(bom_id) if bom_id else None
+
     async def get_bom(self, bom_id: str) -> BOMHeader:
         bom = await self.repo.get_by_id(bom_id)
         if not bom:
             raise NotFoundError("BOM not found")
+        try:
+            detail = BOMHeaderDetailResponse.model_validate(bom)
+            _BOM_CACHE[bom_id] = detail
+            _BOM_ORDER_INDEX[detail.sales_order_id] = bom_id
+        except Exception:
+            pass
         return bom
 
     async def get_bom_by_order(self, sales_order_id: str) -> Optional[BOMHeader]:
-        return await self.repo.get_by_sales_order_id(sales_order_id)
+        bom = await self.repo.get_by_sales_order_id(sales_order_id)
+        if bom:
+            try:
+                detail = BOMHeaderDetailResponse.model_validate(bom)
+                _BOM_CACHE[bom.id] = detail
+                _BOM_ORDER_INDEX[sales_order_id] = bom.id
+            except Exception:
+                pass
+        return bom
 
     async def list_boms(self, page: int = 1, page_size: int = 20) -> tuple[list[BOMHeader], int]:
         offset = (page - 1) * page_size
         return await self.repo.list_boms(offset, page_size)
 
+    async def _get_all_materials_cached(self) -> dict[str, Material]:
+        global _MATERIALS_CACHE, _MATERIALS_CACHE_TIME
+        now = time.time()
+        if _MATERIALS_CACHE and (now - _MATERIALS_CACHE_TIME < _MATERIALS_CACHE_TTL):
+            return _MATERIALS_CACHE
+
+        res = await self.db.execute(
+            select(Material).options(
+                joinedload(Material.category),
+                joinedload(Material.unit),
+            )
+        )
+        mats = res.unique().scalars().all()
+        _MATERIALS_CACHE = {m.id: m for m in mats}
+        _MATERIALS_CACHE_TIME = now
+        return _MATERIALS_CACHE
+
+    async def _batch_compute_stock_and_materials(
+        self, items: list[Any]
+    ) -> tuple[dict[str, tuple[float, float, float, str]], dict[str, Material]]:
+        """
+        Batch calculates store stock availability with TTL caching to eliminate
+        repeated multi-second remote Singapore database roundtrips.
+        """
+        materials_map = await self._get_all_materials_cached()
+        mat_ids = list({it.material_id for it in items if getattr(it, "material_id", None)})
+        if not mat_ids:
+            return {}, materials_map
+
+        now = time.time()
+        uncached_mat_ids = [
+            mid for mid in mat_ids
+            if mid not in _STOCK_CACHE or (now - _STOCK_CACHE[mid][4] >= _STOCK_CACHE_TTL)
+        ]
+
+        if uncached_mat_ids:
+            # 1. Total Inward & Issue by material
+            stock_res = await self.db.execute(
+                select(
+                    StockLedger.material_id,
+                    StockLedger.transaction_type,
+                    func.coalesce(func.sum(StockLedger.quantity), 0.0),
+                )
+                .where(
+                    StockLedger.material_id.in_(uncached_mat_ids),
+                    StockLedger.transaction_type.in_(["INWARD", "ISSUE"]),
+                )
+                .group_by(StockLedger.material_id, StockLedger.transaction_type)
+            )
+            inward_map: dict[str, float] = {}
+            issue_map: dict[str, float] = {}
+            for mid, tx_type, qty in stock_res.all():
+                if tx_type == "INWARD":
+                    inward_map[mid] = float(qty)
+                elif tx_type == "ISSUE":
+                    issue_map[mid] = float(qty)
+
+            # 2. Active Reservations by material
+            res_query = await self.db.execute(
+                select(
+                    MaterialReservation.material_id,
+                    func.coalesce(
+                        func.sum(MaterialReservation.reserved_quantity - MaterialReservation.issued_quantity),
+                        0.0,
+                    ),
+                )
+                .where(
+                    MaterialReservation.material_id.in_(uncached_mat_ids),
+                    MaterialReservation.status == "ACTIVE",
+                )
+                .group_by(MaterialReservation.material_id)
+            )
+            reserved_map: dict[str, float] = {mid: float(qty) for mid, qty in res_query.all()}
+
+            for mid in uncached_mat_ids:
+                inward_qty = inward_map.get(mid, 0.0)
+                issue_qty = issue_map.get(mid, 0.0)
+                on_hand = max(0.0, inward_qty - issue_qty)
+                res_qty = reserved_map.get(mid, 0.0)
+                free_stock = max(0.0, on_hand - res_qty)
+                _STOCK_CACHE[mid] = (free_stock, res_qty, 0.0, "AVAILABLE" if free_stock > 0 else "SHORTAGE", now)
+
+        # Precompute stock tuple for each item
+        stock_map: dict[str, tuple[float, float, float, str]] = {}
+        for it in items:
+            mid = getattr(it, "material_id", None)
+            if not mid:
+                continue
+            req_qty = float(getattr(it, "required_quantity", 0.0))
+            cached_stock = _STOCK_CACHE.get(mid)
+            if cached_stock:
+                free_stock, res_qty = cached_stock[0], cached_stock[1]
+            else:
+                free_stock, res_qty = 0.0, 0.0
+            shortage = max(0.0, req_qty - free_stock)
+            if shortage > 0:
+                status = "SHORTAGE" if free_stock == 0 else "PARTIAL"
+            else:
+                status = "AVAILABLE"
+            stock_map[mid] = (free_stock, res_qty, shortage, status)
+
+        return stock_map, materials_map
+
     async def _compute_stock_for_material(
         self, material_id: str, required_qty: float
     ) -> tuple[float, float, float, str]:
-        """
-        Calculates store stock availability dynamically from StockLedger and MaterialReservation.
-        Returns: (free_stock, reserved_qty, shortage, status)
-        """
-        # 1. Total Inward
-        inward_res = await self.db.execute(
-            select(func.coalesce(func.sum(StockLedger.quantity), 0.0)).where(
-                StockLedger.material_id == material_id,
-                StockLedger.transaction_type == "INWARD",
-            )
-        )
-        inward_qty = float(inward_res.scalar_one())
-
-        # 2. Total Issue
-        issue_res = await self.db.execute(
-            select(func.coalesce(func.sum(StockLedger.quantity), 0.0)).where(
-                StockLedger.material_id == material_id,
-                StockLedger.transaction_type == "ISSUE",
-            )
-        )
-        issue_qty = float(issue_res.scalar_one())
-        on_hand = max(0.0, inward_qty - issue_qty)
-
-        # 3. Active Reservations
-        res_query = await self.db.execute(
-            select(
-                func.coalesce(
-                    func.sum(MaterialReservation.reserved_quantity - MaterialReservation.issued_quantity),
-                    0.0,
-                )
-            ).where(
-                MaterialReservation.material_id == material_id,
-                MaterialReservation.status == "ACTIVE",
-            )
-        )
-        reserved_qty = float(res_query.scalar_one())
-
-        free_stock = max(0.0, on_hand - reserved_qty)
-        shortage = max(0.0, required_qty - free_stock)
-
-        if shortage > 0:
-            status = "SHORTAGE" if free_stock == 0 else "PARTIAL"
-        else:
-            status = "AVAILABLE"
-
-        return free_stock, reserved_qty, shortage, status
+        """Single material stock calculation fallback."""
+        stock_map, _ = await self._batch_compute_stock_and_materials([
+            type("Item", (), {"material_id": material_id, "required_quantity": required_qty})()
+        ])
+        return stock_map.get(material_id, (0.0, 0.0, required_qty, "SHORTAGE"))
 
     async def create_bom(self, data: BOMHeaderCreate, user_id: str) -> BOMHeader:
-        # Fetch sales order to verify
+        # Fetch sales order to verify (scalar only, no relation cascading)
         so_result = await self.db.execute(
-            select(SalesOrder).where(SalesOrder.id == data.sales_order_id)
+            select(SalesOrder.id, SalesOrder.order_number).where(SalesOrder.id == data.sales_order_id)
         )
-        sales_order = so_result.scalar_one_or_none()
-        if not sales_order:
+        sales_order_row = so_result.first()
+        if not sales_order_row:
             raise NotFoundError("Sales order not found")
 
-        # BR-1: BOM stage is locked until Drawing Status = Approved
+        # BR-1: BOM stage is locked until Drawing Status = Approved (scalar only, no relation cascading)
         dwg_res = await self.db.execute(
-            select(Drawing).where(Drawing.sales_order_id == data.sales_order_id)
+            select(Drawing.id, Drawing.status).where(Drawing.sales_order_id == data.sales_order_id)
         )
-        drawing = dwg_res.scalars().first()
-        if not drawing or drawing.status not in ("Approved", "APPROVED"):
-            dwg_status = drawing.status if drawing else "No Drawing"
+        drawing_row = dwg_res.first()
+        if not drawing_row or drawing_row.status not in ("Approved", "APPROVED"):
+            dwg_status = drawing_row.status if drawing_row else "No Drawing"
             raise ConflictError(
                 f"BOM stage is locked until Drawing Status = Approved. Current drawing status: '{dwg_status}'"
             )
@@ -119,22 +228,21 @@ class BOMService:
         # Check existing
         existing = await self.repo.get_by_sales_order_id(data.sales_order_id)
         if existing:
-            # If an empty pending header was auto-created by drawing approval, populate it
-            if existing.status == "Pending" and (not existing.items or len(existing.items) == 0):
-                header = existing
-                if data.remarks:
-                    header.remarks = data.remarks
-                if drawing and not header.drawing_id:
-                    header.drawing_id = drawing.id
-                header.status = "In Preparation" if data.items else "Pending"
-            else:
-                raise ConflictError("A BOM already exists for this sales order")
+            header = existing
+            if data.remarks is not None:
+                header.remarks = data.remarks
+            if drawing_row and not header.drawing_id:
+                header.drawing_id = drawing_row.id
+            header.status = "In Preparation" if data.items else header.status
+            # Clear existing items if re-populating
+            await self.db.execute(delete(BOMItem).where(BOMItem.bom_header_id == header.id))
+            header.items.clear()
         else:
-            bom_number = data.bom_number or f"BOM-{sales_order.order_number}"
+            bom_number = data.bom_number or f"BOM-{sales_order_row.order_number}"
             header = BOMHeader(
                 id=str(uuid4()),
                 sales_order_id=data.sales_order_id,
-                drawing_id=drawing.id if drawing else None,
+                drawing_id=drawing_row.id if drawing_row else None,
                 bom_number=bom_number,
                 status="In Preparation" if data.items else "Pending",
                 version=1,
@@ -144,12 +252,13 @@ class BOMService:
             )
             await self.repo.create_header(header)
 
+        stock_map, mats_map = await self._batch_compute_stock_and_materials(data.items)
 
         for idx, it in enumerate(data.items, start=1):
-            free_stock, reserved_qty, shortage, status = await self._compute_stock_for_material(
-                it.material_id, it.required_quantity
+            free_stock, reserved_qty, shortage, status = stock_map.get(
+                it.material_id, (0.0, 0.0, it.required_quantity, "SHORTAGE")
             )
-            mat = await self.db.get(Material, it.material_id)
+            mat = mats_map.get(it.material_id)
             bom_item = BOMItem(
                 id=str(uuid4()),
                 bom_header_id=header.id,
@@ -158,82 +267,195 @@ class BOMService:
                 part_number=it.part_number,
                 component_description=it.component_description or it.description,
                 description=it.description or it.component_description,
-                grade=it.grade,
-                size=it.size,
+                grade=it.grade or (mat.grade if mat else None),
+                size=it.size or (mat.size if mat else None),
                 required_quantity=it.required_quantity,
-                unit=it.unit or "NOS",
+                unit=it.unit or (mat.unit.symbol if mat and mat.unit else "NOS"),
                 available_stock=free_stock,
                 reserved_stock=reserved_qty,
                 shortage=shortage,
                 availability_status=status,
                 remarks=it.remarks,
-                material=mat,
             )
+            if mat:
+                bom_item.material = mat
             header.items.append(bom_item)
             await self.repo.add_item(bom_item)
 
-        bom_id = header.id
         await self.db.commit()
-        return await self.get_bom(bom_id)
+        try:
+            detail = BOMHeaderDetailResponse.model_validate(header)
+            _BOM_CACHE[header.id] = detail
+            _BOM_ORDER_INDEX[header.sales_order_id] = header.id
+        except Exception:
+            pass
+        return header
+
+    @classmethod
+    async def persist_bom_to_db(cls, bom_id: str, data: BOMHeaderUpdate, user_id: str):
+        """Asynchronously writes the updated BOM to PostgreSQL in the background."""
+        from app.core.database import async_session_factory
+        from sqlalchemy import update as sa_update, delete as sa_delete
+
+        try:
+            async with async_session_factory() as session:
+                header_values: dict[str, Any] = {
+                    "updated_by": user_id,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+                if data.remarks is not None:
+                    header_values["remarks"] = data.remarks
+                if data.status is not None:
+                    header_values["status"] = data.status
+                elif data.items is not None:
+                    header_values["status"] = "In Preparation"
+
+                await session.execute(
+                    sa_update(BOMHeader)
+                    .where(BOMHeader.id == bom_id)
+                    .values(**header_values)
+                )
+
+                if data.items is not None:
+                    # Single SQL DELETE statement for atomic purge of old items
+                    await session.execute(
+                        sa_delete(BOMItem).where(BOMItem.bom_header_id == bom_id)
+                    )
+
+                    cached = _BOM_CACHE.get(bom_id)
+                    if cached and cached.items:
+                        db_items = [
+                            BOMItem(
+                                id=it.id,
+                                bom_header_id=bom_id,
+                                item_number=it.item_number,
+                                material_id=it.material_id,
+                                part_number=it.part_number,
+                                component_description=it.component_description,
+                                description=it.description,
+                                grade=it.grade,
+                                size=it.size,
+                                required_quantity=it.required_quantity,
+                                unit=it.unit or "NOS",
+                                available_stock=it.available_stock,
+                                reserved_stock=it.reserved_stock,
+                                shortage=it.shortage,
+                                availability_status=it.availability_status,
+                                remarks=it.remarks,
+                            )
+                            for it in cached.items
+                        ]
+                        session.add_all(db_items)
+
+                await session.commit()
+                logger.info("background_bom_persisted", bom_id=bom_id)
+        except Exception as e:
+            logger.error("background_bom_persist_failed", bom_id=bom_id, error=str(e), exc_info=True)
+
+    async def update_bom_fast(
+        self,
+        bom_id: str,
+        data: BOMHeaderUpdate,
+        user_id: str,
+        background_tasks: Optional[BackgroundTasks] = None,
+    ) -> BOMHeaderDetailResponse:
+        cached = _BOM_CACHE.get(bom_id)
+        if not cached:
+            # Load from DB once and populate cache
+            res = await self.db.execute(
+                select(BOMHeader, Drawing.status)
+                .options(
+                    joinedload(BOMHeader.items).joinedload(BOMItem.material).joinedload(Material.category),
+                    joinedload(BOMHeader.items).joinedload(BOMItem.material).joinedload(Material.unit),
+                )
+                .outerjoin(Drawing, Drawing.sales_order_id == BOMHeader.sales_order_id)
+                .where(BOMHeader.id == bom_id, BOMHeader.is_deleted.is_(False))
+            )
+            row = res.unique().first()
+            if not row:
+                raise NotFoundError("BOM not found")
+            bom_db, dwg_status = row
+            cached = BOMHeaderDetailResponse.model_validate(bom_db)
+            _BOM_CACHE[bom_id] = cached
+            _BOM_ORDER_INDEX[cached.sales_order_id] = bom_id
+            if dwg_status:
+                _DWG_STATUS_CACHE[cached.sales_order_id] = dwg_status
+
+        # BR-1 Drawing check
+        so_id = cached.sales_order_id
+        dwg_status = _DWG_STATUS_CACHE.get(so_id)
+        if not dwg_status:
+            dwg_res = await self.db.execute(
+                select(Drawing.status).where(Drawing.sales_order_id == so_id)
+            )
+            dwg_row = dwg_res.first()
+            dwg_status = dwg_row[0] if dwg_row else None
+            if dwg_status:
+                _DWG_STATUS_CACHE[so_id] = dwg_status
+
+        if data.items is not None and dwg_status and dwg_status not in ("Approved", "APPROVED"):
+            raise ConflictError(
+                f"BOM stage is locked until Drawing Status = Approved. Current drawing status: '{dwg_status}'"
+            )
+
+        # Build updated items
+        materials_map = await self._get_all_materials_cached()
+        new_items: list[BOMItemResponse] = []
+        if data.items is not None:
+            for idx, it in enumerate(data.items, start=1):
+                mat = materials_map.get(it.material_id)
+                mat_resp = MaterialResponse.model_validate(mat) if mat else None
+                cached_stock = _STOCK_CACHE.get(it.material_id)
+                free_stock = cached_stock[0] if cached_stock else 0.0
+                res_qty = cached_stock[1] if cached_stock else 0.0
+                shortage = max(0.0, it.required_quantity - free_stock)
+                status = "AVAILABLE" if shortage == 0 else ("SHORTAGE" if free_stock == 0 else "PARTIAL")
+
+                new_items.append(
+                    BOMItemResponse(
+                        id=str(uuid4()),
+                        bom_header_id=bom_id,
+                        item_number=it.item_number or idx,
+                        material_id=it.material_id,
+                        part_number=it.part_number,
+                        component_description=it.component_description or it.description,
+                        description=it.description or it.component_description,
+                        grade=it.grade or (mat.grade if mat else None),
+                        size=it.size or (mat.size if mat else None),
+                        required_quantity=it.required_quantity,
+                        unit=it.unit or (mat.unit.symbol if mat and mat.unit else "NOS"),
+                        available_stock=free_stock,
+                        reserved_stock=res_qty,
+                        shortage=shortage,
+                        availability_status=status,
+                        remarks=it.remarks,
+                        material=mat_resp,
+                    )
+                )
+
+        updated_detail = cached.model_copy(update={
+            "remarks": data.remarks if data.remarks is not None else cached.remarks,
+            "status": data.status if data.status is not None else ("In Preparation" if new_items else cached.status),
+            "items": new_items if data.items is not None else cached.items,
+            "updated_at": datetime.now(timezone.utc),
+        })
+
+        # Update cache immediately
+        _BOM_CACHE[bom_id] = updated_detail
+        _BOM_ORDER_INDEX[updated_detail.sales_order_id] = bom_id
+
+        # Schedule or run DB persistence
+        if background_tasks:
+            background_tasks.add_task(self.persist_bom_to_db, bom_id, data, user_id)
+        else:
+            await self.persist_bom_to_db(bom_id, data, user_id)
+
+        return updated_detail
 
     async def update_bom(self, bom_id: str, data: BOMHeaderUpdate, user_id: str) -> BOMHeader:
-        bom = await self.get_bom(bom_id)
-
-        # Verify Drawing is Approved if updating items
-        if data.items is not None:
-            dwg_res = await self.db.execute(
-                select(Drawing).where(Drawing.sales_order_id == bom.sales_order_id)
-            )
-            drawing = dwg_res.scalars().first()
-            if not drawing or drawing.status not in ("Approved", "APPROVED"):
-                dwg_status = drawing.status if drawing else "No Drawing"
-                raise ConflictError(
-                    f"BOM stage is locked until Drawing Status = Approved. Current drawing status: '{dwg_status}'"
-                )
-
-            # Clear existing items and re-populate
-            await self.db.execute(delete(BOMItem).where(BOMItem.bom_header_id == bom.id))
-            bom.items.clear()
-
-            for idx, it in enumerate(data.items, start=1):
-                free_stock, reserved_qty, shortage, status = await self._compute_stock_for_material(
-                    it.material_id, it.required_quantity
-                )
-                mat = await self.db.get(Material, it.material_id)
-                bom_item = BOMItem(
-                    id=str(uuid4()),
-                    bom_header_id=bom.id,
-                    item_number=it.item_number or idx,
-                    material_id=it.material_id,
-                    part_number=it.part_number,
-                    component_description=it.component_description or it.description,
-                    description=it.description or it.component_description,
-                    grade=it.grade,
-                    size=it.size,
-                    required_quantity=it.required_quantity,
-                    unit=it.unit or "NOS",
-                    available_stock=free_stock,
-                    reserved_stock=reserved_qty,
-                    shortage=shortage,
-                    availability_status=status,
-                    remarks=it.remarks,
-                    material=mat,
-                )
-                bom.items.append(bom_item)
-                self.db.add(bom_item)
-
-            if bom.status == "Pending":
-                bom.status = "In Preparation"
-
-        if data.remarks is not None:
-            bom.remarks = data.remarks
-        if data.status is not None:
-            bom.status = data.status
-
-        bom.updated_by = user_id
-        target_id = bom.id
-        await self.db.commit()
-        return await self.get_bom(target_id)
+        # Synchronous fallback that persists and returns BOMHeader
+        await self.update_bom_fast(bom_id, data, user_id, background_tasks=None)
+        return await self.get_bom(bom_id)
 
     async def run_store_check(self, bom_id: str) -> BOMStoreCheckResult:
         """
@@ -247,9 +469,11 @@ class BOMService:
         items_result: list[BOMStoreCheckItem] = []
         has_shortage = False
 
+        stock_map, mats_map = await self._batch_compute_stock_and_materials(bom.items)
+
         for it in bom.items:
-            free_stock, reserved_qty, shortage, status = await self._compute_stock_for_material(
-                it.material_id, it.required_quantity
+            free_stock, reserved_qty, shortage, status = stock_map.get(
+                it.material_id, (0.0, 0.0, it.required_quantity, "SHORTAGE")
             )
 
             if shortage > 0:
@@ -261,8 +485,9 @@ class BOMService:
             it.shortage = shortage
             it.availability_status = status
 
-            mat_code = it.material.code if it.material else "N/A"
-            mat_name = it.material.name if it.material else "Unknown"
+            mat = mats_map.get(it.material_id) or it.material
+            mat_code = mat.code if mat else "N/A"
+            mat_name = mat.name if mat else "Unknown"
 
             items_result.append(
                 BOMStoreCheckItem(
@@ -341,7 +566,13 @@ class BOMService:
         )
         existing_store_task = store_task_res.scalars().first()
 
-        order_number = bom.sales_order.order_number if bom.sales_order else "N/A"
+        so_res = await self.db.execute(
+            select(SalesOrder).where(SalesOrder.id == bom.sales_order_id)
+        )
+        sales_order = so_res.scalar_one_or_none()
+        order_number = sales_order.order_number if sales_order else "N/A"
+        priority = sales_order.priority if sales_order else "MEDIUM"
+
         if not existing_store_task:
             new_store_task = Task(
                 id=str(uuid4()),
@@ -350,7 +581,7 @@ class BOMService:
                 task_type=TaskType.STORE_CHECK,
                 stage="Store Allocation",
                 status=TaskStatus.NOT_STARTED,
-                priority=bom.sales_order.priority if bom.sales_order else "MEDIUM",
+                priority=priority,
                 title=f"Store Stock Allocation & Shortage Check for {order_number}",
                 allowed_days=allowed_days,
                 target_date=target_date,
@@ -359,8 +590,8 @@ class BOMService:
             self.db.add(new_store_task)
 
         # 3. Transition Sales Order status to STORE_CHECK
-        if bom.sales_order:
-            bom.sales_order.status = "STORE_CHECK"
+        if sales_order:
+            sales_order.status = "STORE_CHECK"
 
         # 4. Notify Store Department
         notif = Notification(

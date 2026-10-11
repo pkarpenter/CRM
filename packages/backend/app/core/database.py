@@ -33,8 +33,8 @@ if "sqlite" not in settings.DATABASE_URL:
     engine_kwargs.update({
         "pool_size": settings.DATABASE_POOL_SIZE,
         "max_overflow": settings.DATABASE_MAX_OVERFLOW,
-        "pool_pre_ping": True,
-        "pool_recycle": 3600,
+        "pool_pre_ping": False,
+        "pool_recycle": 300,
         "connect_args": {
             "statement_cache_size": 0,
             "prepared_statement_cache_size": 0,
