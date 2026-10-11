@@ -3,26 +3,47 @@ Purchase Module — Service Layer
 """
 
 from datetime import datetime, timezone
+import json
 from typing import Optional
 from uuid import uuid4
+from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import NotFoundError, ValidationError
+from app.modules.audit_logs.models import AuditLog
+from app.modules.auth.models import Department, User, UserRole, Role
+from app.modules.inventory.models import MaterialReceipt, StockLedger
+from app.modules.masters.models import Material, Supplier, Warehouse
+from app.modules.notifications.models import Notification
 from app.modules.purchase.models import (
     PurchaseOrder,
     PurchaseOrderItem,
     PurchaseOrderStatusHistory,
     PurchaseRequirement,
     PurchaseRequirementItem,
+    PurchaseRequirementStatusHistory,
     SupplierQuotation,
 )
 from app.modules.purchase.repository import PurchaseRepository
 from app.modules.purchase.schemas import (
+    MaterialShortageResponse,
     POCreate,
     POStatusUpdateRequest,
+    POUpdate,
     PRCreate,
+    PRItemCreate,
+    PRItemStatusUpdate,
+    PRItemUpdate,
+    PRUpdate,
+    PurchaseDashboardSummary,
+    PurchaseInwardRequest,
+    PurchaseRejectionRequest,
     SupplierQuotationCreate,
+    SupplierQuotationUpdate,
+    VALID_PURCHASE_STATUSES,
 )
+from app.modules.sales_orders.models import SalesOrder
 
 
 class PurchaseService:
@@ -30,28 +51,72 @@ class PurchaseService:
         self.db = db
         self.repo = PurchaseRepository(db)
 
-    # PR
+    # --- Purchase Requirements (PR) ---
     async def create_requirement(self, data: PRCreate, user_id: str) -> PurchaseRequirement:
+        now = datetime.now(timezone.utc)
+        year = now.year
+        seq = await self.repo.get_next_pr_sequence(year)
+        pr_number = f"PR-{year}-{seq:04d}"
+
+        # Fetch SO to link delivery date as default required_by_date
+        so_result = await self.db.execute(select(SalesOrder).where(SalesOrder.id == data.sales_order_id))
+        sales_order = so_result.scalar_one_or_none()
+        req_by_date = data.required_by_date or (sales_order.original_delivery_date if sales_order else None)
+
         req = PurchaseRequirement(
             id=str(uuid4()),
+            pr_number=pr_number,
+            sequence_number=seq,
             sales_order_id=data.sales_order_id,
             bom_header_id=data.bom_header_id,
+            store_check_id=data.store_check_id,
             status="OPEN",
+            required_by_date=req_by_date,
             remarks=data.remarks,
             created_by=user_id,
         )
         await self.repo.create_requirement(req)
 
         for it in data.items:
+            shortage_qty = it.shortage_quantity if it.shortage_quantity is not None else max(0.0, it.required_quantity - (it.available_quantity or 0.0))
             item = PurchaseRequirementItem(
                 id=str(uuid4()),
                 requirement_id=req.id,
                 material_id=it.material_id,
                 required_quantity=it.required_quantity,
-                unit=it.unit,
+                available_quantity=it.available_quantity or 0.0,
+                shortage_quantity=shortage_qty,
+                unit=it.unit or "NOS",
+                required_by_date=it.required_by_date or req_by_date,
+                supplier_id=it.supplier_id,
+                status="Purchase Required",
                 remarks=it.remarks,
             )
             await self.repo.add_requirement_item(item)
+
+        # Record initial status history
+        history = PurchaseRequirementStatusHistory(
+            id=str(uuid4()),
+            requirement_id=req.id,
+            from_status=None,
+            to_status="Purchase Required",
+            changed_by=user_id,
+            changed_at=now,
+            remarks=f"Purchase requirement {pr_number} created with {len(data.items)} items",
+        )
+        await self.repo.add_pr_status_history(history)
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_REQUIREMENT",
+            entity_id=req.id,
+            action="CREATE",
+            timestamp=now,
+            details=f"Created PR {pr_number} with {len(data.items)} items for SO {data.sales_order_id}",
+        )
+        self.db.add(audit)
 
         await self.db.commit()
         return await self.repo.get_requirement(req.id)
@@ -66,7 +131,391 @@ class PurchaseService:
         offset = (page - 1) * page_size
         return await self.repo.list_requirements(sales_order_id, offset, page_size)
 
-    # PO
+    async def update_requirement(self, req_id: str, data: PRUpdate, user_id: str) -> PurchaseRequirement:
+        req = await self.get_requirement(req_id)
+        now = datetime.now(timezone.utc)
+
+        if data.required_by_date is not None:
+            req.required_by_date = data.required_by_date
+        if data.remarks is not None:
+            req.remarks = data.remarks
+        if data.status is not None:
+            old_status = req.status
+            req.status = data.status
+            history = PurchaseRequirementStatusHistory(
+                id=str(uuid4()),
+                requirement_id=req.id,
+                from_status=old_status,
+                to_status=data.status,
+                changed_by=user_id,
+                changed_at=now,
+                remarks=data.remarks or "Header status update",
+            )
+            await self.repo.add_pr_status_history(history)
+
+        req.updated_by = user_id
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_REQUIREMENT",
+            entity_id=req.id,
+            action="UPDATE",
+            timestamp=now,
+            details=f"Updated PR {req.pr_number or req.id}",
+        )
+        self.db.add(audit)
+
+        await self.db.commit()
+        return await self.repo.get_requirement(req.id)
+
+    async def delete_requirement(self, req_id: str, user_id: str) -> None:
+        req = await self.get_requirement(req_id)
+        now = datetime.now(timezone.utc)
+        await self.repo.delete_requirement(req, user_id)
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_REQUIREMENT",
+            entity_id=req_id,
+            action="DELETE",
+            timestamp=now,
+            details=f"Deleted PR {req.pr_number or req.id}",
+        )
+        self.db.add(audit)
+        await self.db.commit()
+
+    # --- PR Items CRUD & Status Lifecycle ---
+    async def update_item(self, item_id: str, data: PRItemUpdate, user_id: str) -> PurchaseRequirementItem:
+        item = await self.repo.get_requirement_item(item_id)
+        if not item:
+            raise NotFoundError("Purchase requirement item not found")
+
+        now = datetime.now(timezone.utc)
+        if data.required_quantity is not None:
+            item.required_quantity = data.required_quantity
+        if data.available_quantity is not None:
+            item.available_quantity = data.available_quantity
+        if data.shortage_quantity is not None:
+            item.shortage_quantity = data.shortage_quantity
+        if data.unit is not None:
+            item.unit = data.unit
+        if data.required_by_date is not None:
+            item.required_by_date = data.required_by_date
+        if data.supplier_id is not None:
+            item.supplier_id = data.supplier_id
+        if data.purchase_order_id is not None:
+            item.purchase_order_id = data.purchase_order_id
+        if data.po_number is not None:
+            item.po_number = data.po_number
+        if data.po_date is not None:
+            item.po_date = data.po_date
+        if data.expected_inward_date is not None:
+            item.expected_inward_date = data.expected_inward_date
+        if data.actual_inward_date is not None:
+            item.actual_inward_date = data.actual_inward_date
+        if data.remarks is not None:
+            item.remarks = data.remarks
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_REQUIREMENT_ITEM",
+            entity_id=item.id,
+            action="UPDATE",
+            timestamp=now,
+            details=f"Updated PR Item {item.id} for Material {item.material_id}",
+        )
+        self.db.add(audit)
+
+        await self.db.commit()
+        return await self.repo.get_requirement_item(item.id)
+
+    async def delete_item(self, item_id: str, user_id: str) -> None:
+        item = await self.repo.get_requirement_item(item_id)
+        if not item:
+            raise NotFoundError("Purchase requirement item not found")
+
+        now = datetime.now(timezone.utc)
+        req_id = item.requirement_id
+        mat_id = item.material_id
+        await self.repo.delete_requirement_item(item)
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_REQUIREMENT_ITEM",
+            entity_id=item_id,
+            action="DELETE",
+            timestamp=now,
+            details=f"Deleted PR Item {item_id} (Material: {mat_id}) from PR {req_id}",
+        )
+        self.db.add(audit)
+        await self.db.commit()
+
+    async def update_item_status(self, item_id: str, data: PRItemStatusUpdate, user_id: str) -> PurchaseRequirementItem:
+        """Update purchase status across the 10 stages and trigger business rules."""
+        item = await self.repo.get_requirement_item(item_id)
+        if not item:
+            raise NotFoundError("Purchase requirement item not found")
+
+        if data.status not in VALID_PURCHASE_STATUSES:
+            raise ValidationError(f"Invalid purchase status '{data.status}'. Valid statuses: {VALID_PURCHASE_STATUSES}")
+
+        now = datetime.now(timezone.utc)
+        old_status = item.status
+        item.status = data.status
+
+        if data.remarks:
+            item.remarks = data.remarks
+        if data.supplier_id:
+            item.supplier_id = data.supplier_id
+        if data.po_number:
+            item.po_number = data.po_number
+        if data.po_date:
+            item.po_date = data.po_date
+        if data.expected_inward_date:
+            item.expected_inward_date = data.expected_inward_date
+        if data.actual_inward_date:
+            item.actual_inward_date = data.actual_inward_date
+
+        # Record Status History
+        history = PurchaseRequirementStatusHistory(
+            id=str(uuid4()),
+            requirement_id=item.requirement_id,
+            item_id=item.id,
+            from_status=old_status,
+            to_status=data.status,
+            changed_by=user_id,
+            changed_at=now,
+            remarks=data.remarks or f"Transitioned from {old_status} to {data.status}",
+        )
+        await self.repo.add_pr_status_history(history)
+
+        # --- Business Rule 3: Releasing the PO notifies Store, Production Planning and Management ---
+        if data.status == "PO Released":
+            await self._notify_departments_po_released(
+                po_number=item.po_number or "N/A",
+                sales_order_id=item.requirement.sales_order_id if item.requirement else None,
+                material_name=item.material.name if item.material else "Item",
+                supplier_name=item.supplier.name if item.supplier else "Supplier",
+                user_id=user_id,
+            )
+
+        # --- Business Rule 4: Material Received / Accepted → Purchase → Inward → Store ---
+        if data.status in ("Material Received", "Accepted"):
+            item.actual_inward_date = item.actual_inward_date or now
+            await self._execute_material_inward(item, user_id, now)
+
+        # --- Business Rule 5: Rejected material re-opens the requirement for the rejected quantity ---
+        if data.status == "Rejected":
+            rej_qty = data.rejected_quantity if data.rejected_quantity and data.rejected_quantity > 0 else item.required_quantity
+            item.rejected_quantity = rej_qty
+            await self._reopen_rejected_requirement(item, rej_qty, data.rejection_reason or data.remarks, user_id, now)
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_REQUIREMENT_ITEM",
+            entity_id=item.id,
+            action="STATUS_CHANGE",
+            field_name="status",
+            old_value=old_status,
+            new_value=data.status,
+            timestamp=now,
+            details=f"Status changed from {old_status} to {data.status}. Remarks: {data.remarks or ''}",
+        )
+        self.db.add(audit)
+
+        await self.db.commit()
+        return await self.repo.get_requirement_item(item.id)
+
+    async def reject_item(self, item_id: str, data: PurchaseRejectionRequest, user_id: str) -> PurchaseRequirementItem:
+        """Explicit rejection: marks item as Rejected and re-opens requirement for rejected quantity."""
+        status_update = PRItemStatusUpdate(
+            status="Rejected",
+            rejected_quantity=data.rejected_quantity,
+            rejection_reason=data.rejection_reason,
+            remarks=data.remarks,
+        )
+        return await self.update_item_status(item_id, status_update, user_id)
+
+    async def _reopen_rejected_requirement(
+        self,
+        rejected_item: PurchaseRequirementItem,
+        rejected_quantity: float,
+        reason: Optional[str],
+        user_id: str,
+        now: datetime,
+    ) -> PurchaseRequirementItem:
+        """Create re-opened requirement for rejected quantity."""
+        new_item = PurchaseRequirementItem(
+            id=str(uuid4()),
+            requirement_id=rejected_item.requirement_id,
+            material_id=rejected_item.material_id,
+            required_quantity=rejected_quantity,
+            available_quantity=0.0,
+            shortage_quantity=rejected_quantity,
+            unit=rejected_item.unit,
+            required_by_date=rejected_item.required_by_date,
+            supplier_id=rejected_item.supplier_id,
+            status="Purchase Required",
+            reopened_from_item_id=rejected_item.id,
+            remarks=f"Re-opened requirement due to QC rejection of {rejected_quantity} {rejected_item.unit}. Reason: {reason or 'QC Failure'}",
+        )
+        await self.repo.add_requirement_item(new_item)
+
+        history = PurchaseRequirementStatusHistory(
+            id=str(uuid4()),
+            requirement_id=rejected_item.requirement_id,
+            item_id=new_item.id,
+            from_status=None,
+            to_status="Purchase Required",
+            changed_by=user_id,
+            changed_at=now,
+            remarks=f"Re-opened requirement for {rejected_quantity} units (Source Item: {rejected_item.id})",
+        )
+        await self.repo.add_pr_status_history(history)
+
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_REQUIREMENT_ITEM",
+            entity_id=new_item.id,
+            action="REOPEN_REJECTED",
+            timestamp=now,
+            details=f"Auto-reopened requirement for {rejected_quantity} units due to rejection of Item {rejected_item.id}. Reason: {reason or 'N/A'}",
+        )
+        self.db.add(audit)
+        return new_item
+
+    async def _execute_material_inward(
+        self, item: PurchaseRequirementItem, user_id: str, now: datetime, warehouse_id: Optional[str] = None
+    ) -> None:
+        """Execute Purchase → Inward → Store: creates MaterialReceipt and StockLedger entry."""
+        # Find default warehouse if not provided
+        if not warehouse_id:
+            wh_res = await self.db.execute(select(Warehouse).limit(1))
+            wh = wh_res.scalar_one_or_none()
+            warehouse_id = wh.id if wh else None
+
+        receipt_number = f"GRN-{now.strftime('%Y%m%d')}-{item.id[:6].upper()}"
+
+        receipt = MaterialReceipt(
+            id=str(uuid4()),
+            receipt_number=receipt_number,
+            purchase_order_id=item.purchase_order_id,
+            supplier_id=item.supplier_id,
+            material_id=item.material_id,
+            warehouse_id=warehouse_id,
+            quantity=item.required_quantity,
+            unit=item.unit,
+            received_date=now,
+            received_by=user_id,
+            qc_status="ACCEPTED" if item.status == "Accepted" else "PENDING",
+            remarks=f"Inward from Purchase Module (PR Item {item.id})",
+        )
+        self.db.add(receipt)
+
+        # Stock Ledger INWARD entry
+        ledger = StockLedger(
+            id=str(uuid4()),
+            material_id=item.material_id,
+            warehouse_id=warehouse_id,
+            transaction_type="INWARD",
+            quantity=item.required_quantity,
+            unit=item.unit,
+            transaction_date=now,
+            reference_type="purchase_requirement_item",
+            reference_id=item.id,
+            remarks=f"Material received into store against PR {item.requirement_id[:8]}",
+            created_by=user_id,
+        )
+        self.db.add(ledger)
+
+        # Audit Log: Inward
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="MATERIAL_RECEIPT",
+            entity_id=receipt.id,
+            action="CREATE",
+            timestamp=now,
+            details=f"Purchase → Inward → Store executed for {item.required_quantity} {item.unit} of Material {item.material_id} (GRN: {receipt_number})",
+        )
+        self.db.add(audit)
+
+    async def _notify_departments_po_released(
+        self,
+        po_number: str,
+        sales_order_id: Optional[str],
+        material_name: str,
+        supplier_name: str,
+        user_id: str,
+    ) -> None:
+        """Notify Store, Production Planning and Management when PO is released."""
+        now = datetime.now(timezone.utc)
+        title = f"PO Released: {po_number}"
+        message = (
+            f"Purchase Order {po_number} released to {supplier_name} for material '{material_name}'. "
+            f"Sales Order: {sales_order_id or 'General Stock'}."
+        )
+
+        # Find users in Store, Planning, Management, Admin
+        dept_keywords = ["store", "planning", "production", "management", "admin"]
+        user_query = (
+            select(User)
+            .outerjoin(Department, User.department_id == Department.id)
+            .where(
+                User.is_active.is_(True),
+                or_(
+                    User.is_superadmin.is_(True),
+                    or_(*[Department.name.ilike(f"%{kw}%") for kw in dept_keywords]),
+                ),
+            )
+        )
+        user_res = await self.db.execute(user_query)
+        target_users = list(user_res.scalars().all())
+
+        # If no specific users, notify all active users
+        if not target_users:
+            all_users_res = await self.db.execute(select(User).where(User.is_active.is_(True)).limit(10))
+            target_users = list(all_users_res.scalars().all())
+
+        for u in target_users:
+            notif = Notification(
+                id=str(uuid4()),
+                user_id=u.id,
+                type="INFO",
+                title=title,
+                message=message,
+                sales_order_id=sales_order_id,
+                entity_type="PURCHASE_ORDER",
+                entity_id=po_number,
+                action_url="/purchase",
+                is_read=False,
+            )
+            self.db.add(notif)
+
+        # Audit Log: Notification Sent
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="NOTIFICATION",
+            entity_id=po_number,
+            action="DISPATCH",
+            timestamp=now,
+            details=f"Dispatched PO Released notification to Store, Planning, and Management ({len(target_users)} users notified).",
+        )
+        self.db.add(audit)
+
+    # --- Purchase Orders (PO) CRUD ---
     async def create_order(self, data: POCreate, user_id: str) -> PurchaseOrder:
         now = datetime.now(timezone.utc)
         year = now.year
@@ -98,7 +547,7 @@ class PurchaseService:
                 purchase_order_id=po.id,
                 material_id=it.material_id,
                 quantity=it.quantity,
-                unit=it.unit,
+                unit=it.unit or "NOS",
                 unit_price=it.unit_price,
                 total_price=it.quantity * it.unit_price,
                 received_quantity=0.0,
@@ -114,9 +563,34 @@ class PurchaseService:
             to_status="PO_PENDING",
             changed_by=user_id,
             changed_at=now,
-            remarks="PO generated",
+            remarks=f"PO generated ({po_number})",
         )
         await self.repo.add_status_history(history)
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_ORDER",
+            entity_id=po.id,
+            action="CREATE",
+            timestamp=now,
+            details=f"Created PO {po_number} for Supplier {data.supplier_id} with {len(data.items)} items (Total: {total_amount})",
+        )
+        self.db.add(audit)
+
+        # Link PR items to this PO if requirement_id given
+        if data.requirement_id:
+            pr_res = await self.db.execute(
+                select(PurchaseRequirementItem).where(PurchaseRequirementItem.requirement_id == data.requirement_id)
+            )
+            for pr_it in pr_res.scalars().all():
+                pr_it.purchase_order_id = po.id
+                pr_it.po_number = po_number
+                pr_it.po_date = now
+                pr_it.supplier_id = data.supplier_id
+                pr_it.expected_inward_date = data.expected_delivery_date
+                pr_it.status = "PO Pending"
 
         await self.db.commit()
         return await self.repo.get_order(po.id)
@@ -127,18 +601,76 @@ class PurchaseService:
             raise NotFoundError("Purchase order not found")
         return po
 
-    async def list_orders(self, supplier_id: Optional[str] = None, status: Optional[str] = None, page: int = 1, page_size: int = 20):
+    async def list_orders(
+        self,
+        supplier_id: Optional[str] = None,
+        status: Optional[str] = None,
+        sales_order_id: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 20,
+    ):
         offset = (page - 1) * page_size
-        return await self.repo.list_orders(supplier_id, status, offset, page_size)
+        return await self.repo.list_orders(supplier_id, status, sales_order_id, offset, page_size)
+
+    async def update_order(self, po_id: str, data: POUpdate, user_id: str) -> PurchaseOrder:
+        po = await self.get_order(po_id)
+        now = datetime.now(timezone.utc)
+
+        if data.supplier_id:
+            po.supplier_id = data.supplier_id
+        if data.expected_delivery_date is not None:
+            po.expected_delivery_date = data.expected_delivery_date
+        if data.actual_delivery_date is not None:
+            po.actual_delivery_date = data.actual_delivery_date
+        if data.payment_terms is not None:
+            po.payment_terms = data.payment_terms
+        if data.remarks is not None:
+            po.remarks = data.remarks
+
+        po.updated_by = user_id
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_ORDER",
+            entity_id=po.id,
+            action="UPDATE",
+            timestamp=now,
+            details=f"Updated details of PO {po.po_number}",
+        )
+        self.db.add(audit)
+
+        await self.db.commit()
+        return await self.repo.get_order(po.id)
+
+    async def delete_order(self, po_id: str, user_id: str) -> None:
+        po = await self.get_order(po_id)
+        now = datetime.now(timezone.utc)
+        await self.repo.delete_order(po, user_id)
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_ORDER",
+            entity_id=po.id,
+            action="DELETE",
+            timestamp=now,
+            details=f"Deleted PO {po.po_number}",
+        )
+        self.db.add(audit)
+        await self.db.commit()
 
     async def update_order_status(self, po_id: str, data: POStatusUpdateRequest, user_id: str) -> PurchaseOrder:
         po = await self.get_order(po_id)
         now = datetime.now(timezone.utc)
+        old_status = po.status
 
         history = PurchaseOrderStatusHistory(
             id=str(uuid4()),
             purchase_order_id=po.id,
-            from_status=po.status,
+            from_status=old_status,
             to_status=data.to_status,
             changed_by=user_id,
             changed_at=now,
@@ -148,10 +680,261 @@ class PurchaseService:
 
         po.status = data.to_status
         po.updated_by = user_id
+
+        # Trigger PO Released notification if moving to PO_RELEASED
+        if data.to_status in ("PO_RELEASED", "RELEASED"):
+            await self._notify_departments_po_released(
+                po_number=po.po_number,
+                sales_order_id=po.sales_order_id,
+                material_name=f"{len(po.items)} item(s)",
+                supplier_name=po.supplier.name if po.supplier else "Supplier",
+                user_id=user_id,
+            )
+            # Update linked PR items
+            pr_items_res = await self.db.execute(
+                select(PurchaseRequirementItem).where(PurchaseRequirementItem.purchase_order_id == po.id)
+            )
+            for pr_it in pr_items_res.scalars().all():
+                pr_it.status = "PO Released"
+                pr_it.po_date = now
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_ORDER",
+            entity_id=po.id,
+            action="STATUS_CHANGE",
+            field_name="status",
+            old_value=old_status,
+            new_value=data.to_status,
+            timestamp=now,
+            details=f"PO {po.po_number} status changed from {old_status} to {data.to_status}. Remarks: {data.remarks or ''}",
+        )
+        self.db.add(audit)
+
         await self.db.commit()
         return await self.get_order(po.id)
 
-    # Quotations
+    async def release_order(self, po_id: str, user_id: str) -> PurchaseOrder:
+        """Release purchase order to supplier and notify departments."""
+        return await self.update_order_status(
+            po_id,
+            POStatusUpdateRequest(to_status="PO_RELEASED", remarks="PO Released to supplier"),
+            user_id,
+        )
+
+    async def inward_order(self, po_id: str, data: PurchaseInwardRequest, user_id: str) -> PurchaseOrder:
+        """Execute Purchase → Inward → Store for entire PO."""
+        po = await self.get_order(po_id)
+        now = datetime.now(timezone.utc)
+
+        wh_id = data.warehouse_id
+        if not wh_id:
+            wh_res = await self.db.execute(select(Warehouse).limit(1))
+            wh = wh_res.scalar_one_or_none()
+            wh_id = wh.id if wh else None
+
+        for item in po.items:
+            inward_qty = data.quantity or item.quantity
+            item.received_quantity += inward_qty
+
+            receipt_number = f"GRN-{now.strftime('%Y%m%d')}-{item.id[:6].upper()}"
+            receipt = MaterialReceipt(
+                id=str(uuid4()),
+                receipt_number=receipt_number,
+                purchase_order_id=po.id,
+                supplier_id=po.supplier_id,
+                material_id=item.material_id,
+                warehouse_id=wh_id,
+                quantity=inward_qty,
+                unit=item.unit,
+                received_date=now,
+                received_by=user_id,
+                batch_number=data.batch_number,
+                invoice_number=data.invoice_number,
+                qc_status="ACCEPTED",
+                remarks=data.remarks or f"Inward for PO {po.po_number}",
+            )
+            self.db.add(receipt)
+
+            ledger = StockLedger(
+                id=str(uuid4()),
+                material_id=item.material_id,
+                warehouse_id=wh_id,
+                transaction_type="INWARD",
+                quantity=inward_qty,
+                unit=item.unit,
+                transaction_date=now,
+                reference_type="purchase_order",
+                reference_id=po.id,
+                batch_number=data.batch_number,
+                remarks=f"Inward received from PO {po.po_number}",
+                created_by=user_id,
+            )
+            self.db.add(ledger)
+
+        po.status = "RECEIVED"
+        po.actual_delivery_date = now
+        po.updated_by = user_id
+
+        # Update linked PR items
+        pr_items_res = await self.db.execute(
+            select(PurchaseRequirementItem).where(PurchaseRequirementItem.purchase_order_id == po.id)
+        )
+        for pr_it in pr_items_res.scalars().all():
+            pr_it.status = "Accepted"
+            pr_it.actual_inward_date = now
+
+        # Record PO history
+        history = PurchaseOrderStatusHistory(
+            id=str(uuid4()),
+            purchase_order_id=po.id,
+            from_status="PO_RELEASED",
+            to_status="RECEIVED",
+            changed_by=user_id,
+            changed_at=now,
+            remarks=f"Material received & inwarded into store (GRN processed)",
+        )
+        await self.repo.add_status_history(history)
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="PURCHASE_ORDER",
+            entity_id=po.id,
+            action="INWARD",
+            timestamp=now,
+            details=f"Executed Inward for PO {po.po_number}: stock updated in Store",
+        )
+        self.db.add(audit)
+
+        await self.db.commit()
+        return await self.repo.get_order(po.id)
+
+    # --- Shortage Dashboard & 16-field mapping ---
+    async def list_shortages_dashboard(
+        self,
+        sales_order_id: Optional[str] = None,
+        supplier_id: Optional[str] = None,
+        status: Optional[str] = None,
+        search: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> tuple[list[MaterialShortageResponse], int]:
+        offset = (page - 1) * page_size
+        items, total = await self.repo.list_shortages(sales_order_id, supplier_id, status, search, offset, page_size)
+        now = datetime.now(timezone.utc)
+
+        result: list[MaterialShortageResponse] = []
+        for it in items:
+            pr = it.requirement
+            so = pr.sales_order if pr else None
+            customer = so.customer if so and hasattr(so, "customer") else None
+
+            # Calculate Delay against Required By Date (attributed to Purchase)
+            delay_days = 0
+            is_delayed = False
+            req_date = it.required_by_date or (pr.required_by_date if pr else None)
+
+            if req_date:
+                if it.status in ("Accepted", "Material Received") and it.actual_inward_date:
+                    diff = (it.actual_inward_date.date() - req_date.date()).days
+                    if diff > 0:
+                        delay_days = diff
+                        is_delayed = True
+                elif it.status not in ("Accepted", "Material Received"):
+                    diff = (now.date() - req_date.date()).days
+                    if diff > 0:
+                        delay_days = diff
+                        is_delayed = True
+
+            so_number = f"SO-{so.id[:8].upper()}" if so else "N/A"
+            cust_name = so.customer_name if so and hasattr(so, "customer_name") and so.customer_name else "N/A"
+
+            shortage_dto = MaterialShortageResponse(
+                id=it.id,
+                pr_id=pr.id if pr else "",
+                pr_number=pr.pr_number if pr and pr.pr_number else f"PR-{it.id[:8].upper()}",
+                sales_order_id=pr.sales_order_id if pr else "",
+                sales_order_number=so_number,
+                customer_id=so.customer_id if so else None,
+                customer_name=cust_name,
+                material_id=it.material_id,
+                material_code=it.material.code if it.material else "N/A",
+                material_name=it.material.name if it.material else "N/A",
+                material_grade=it.material.grade if it.material else "N/A",
+                material_size=it.material.size if it.material else "N/A",
+                required_quantity=it.required_quantity,
+                available_quantity=it.available_quantity,
+                shortage_quantity=it.shortage_quantity,
+                unit=it.unit or "NOS",
+                required_by_date=req_date,
+                supplier_id=it.supplier_id,
+                supplier_name=it.supplier.name if it.supplier else None,
+                purchase_order_id=it.purchase_order_id,
+                po_number=it.po_number,
+                po_date=it.po_date,
+                expected_inward_date=it.expected_inward_date,
+                actual_inward_date=it.actual_inward_date,
+                status=it.status,
+                delay_days=delay_days,
+                is_delayed=is_delayed,
+                rejected_quantity=it.rejected_quantity,
+                remarks=it.remarks,
+            )
+            result.append(shortage_dto)
+
+        return result, total
+
+    async def get_dashboard_summary(self) -> PurchaseDashboardSummary:
+        """KPI summary for Purchase Department dashboard."""
+        now = datetime.now(timezone.utc)
+
+        # Count all shortage items
+        shortages_query = (
+            select(PurchaseRequirementItem)
+            .join(PurchaseRequirement, PurchaseRequirementItem.requirement_id == PurchaseRequirement.id)
+            .where(PurchaseRequirement.is_deleted.is_(False))
+        )
+        res = await self.db.execute(shortages_query.options(selectinload(PurchaseRequirementItem.requirement)))
+        all_items = list(res.scalars().all())
+
+        summary = PurchaseDashboardSummary(
+            total_shortages=len(all_items),
+            purchase_required_count=sum(1 for i in all_items if i.status == "Purchase Required"),
+            rfq_sent_count=sum(1 for i in all_items if i.status == "RFQ Sent"),
+            quotation_received_count=sum(1 for i in all_items if i.status == "Quotation Received"),
+            po_pending_count=sum(1 for i in all_items if i.status == "PO Pending"),
+            po_released_count=sum(1 for i in all_items if i.status == "PO Released"),
+            in_transit_count=sum(1 for i in all_items if i.status == "Material In Transit"),
+            material_received_count=sum(1 for i in all_items if i.status == "Material Received"),
+            qc_pending_count=sum(1 for i in all_items if i.status == "QC/Inspection Pending"),
+            accepted_count=sum(1 for i in all_items if i.status == "Accepted"),
+            rejected_count=sum(1 for i in all_items if i.status == "Rejected"),
+        )
+
+        delayed = 0
+        for it in all_items:
+            req_date = it.required_by_date or (it.requirement.required_by_date if it.requirement else None)
+            if req_date and it.status not in ("Accepted", "Material Received"):
+                if (now.date() - req_date.date()).days > 0:
+                    delayed += 1
+            elif req_date and it.actual_inward_date:
+                if (it.actual_inward_date.date() - req_date.date()).days > 0:
+                    delayed += 1
+        summary.delayed_count = delayed
+
+        # PO total value
+        po_val_res = await self.db.execute(
+            select(func.coalesce(func.sum(PurchaseOrder.total_amount), 0.0)).where(PurchaseOrder.is_deleted.is_(False))
+        )
+        summary.total_po_value = float(po_val_res.scalar_one() or 0.0)
+
+        return summary
+
+    # --- Supplier Quotations ---
     async def create_quotation(self, data: SupplierQuotationCreate, user_id: str) -> SupplierQuotation:
         quot = SupplierQuotation(
             id=str(uuid4()),
@@ -168,8 +951,95 @@ class PurchaseService:
             created_by=user_id,
         )
         await self.repo.create_quotation(quot)
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="SUPPLIER_QUOTATION",
+            entity_id=quot.id,
+            action="CREATE",
+            timestamp=datetime.now(timezone.utc),
+            details=f"Recorded quotation from Supplier {data.supplier_id} for Material {data.material_id} at {data.unit_price}",
+        )
+        self.db.add(audit)
+
         await self.db.commit()
-        return quot
+        return await self.repo.get_quotation(quot.id)
+
+    async def update_quotation(self, quote_id: str, data: SupplierQuotationUpdate, user_id: str) -> SupplierQuotation:
+        quot = await self.repo.get_quotation(quote_id)
+        if not quot:
+            raise NotFoundError("Quotation not found")
+
+        if data.quantity is not None:
+            quot.quantity = data.quantity
+        if data.unit_price is not None:
+            quot.unit_price = data.unit_price
+        if data.quantity is not None or data.unit_price is not None:
+            quot.total_price = quot.quantity * quot.unit_price
+        if data.delivery_days is not None:
+            quot.delivery_days = data.delivery_days
+        if data.validity_days is not None:
+            quot.validity_days = data.validity_days
+        if data.status is not None:
+            quot.status = data.status
+        if data.remarks is not None:
+            quot.remarks = data.remarks
+
+        quot.updated_by = user_id
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="SUPPLIER_QUOTATION",
+            entity_id=quot.id,
+            action="UPDATE",
+            timestamp=datetime.now(timezone.utc),
+            details=f"Updated quotation {quot.id}",
+        )
+        self.db.add(audit)
+
+        await self.db.commit()
+        return await self.repo.get_quotation(quot.id)
+
+    async def delete_quotation(self, quote_id: str, user_id: str) -> None:
+        quot = await self.repo.get_quotation(quote_id)
+        if not quot:
+            raise NotFoundError("Quotation not found")
+
+        await self.repo.delete_quotation(quot)
+
+        # Audit Log
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user_id,
+            entity_type="SUPPLIER_QUOTATION",
+            entity_id=quote_id,
+            action="DELETE",
+            timestamp=datetime.now(timezone.utc),
+            details=f"Deleted quotation {quote_id}",
+        )
+        self.db.add(audit)
+        await self.db.commit()
 
     async def list_quotations(self, requirement_id: Optional[str] = None) -> list[SupplierQuotation]:
         return await self.repo.list_quotations(requirement_id)
+
+    # --- Audit & History Logs ---
+    async def list_audit_logs(
+        self, entity_id: Optional[str] = None, page: int = 1, page_size: int = 50
+    ) -> tuple[list[AuditLog], int]:
+        offset = (page - 1) * page_size
+        query = select(AuditLog).where(
+            AuditLog.entity_type.in_(["PURCHASE_REQUIREMENT", "PURCHASE_REQUIREMENT_ITEM", "PURCHASE_ORDER", "SUPPLIER_QUOTATION"])
+        )
+        if entity_id:
+            query = query.where(AuditLog.entity_id == entity_id)
+
+        count_query = select(func.count()).select_from(query.subquery())
+        total = (await self.db.execute(count_query)).scalar_one()
+
+        result = await self.db.execute(query.order_by(AuditLog.timestamp.desc()).offset(offset).limit(page_size))
+        return list(result.scalars().all()), total

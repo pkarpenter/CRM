@@ -207,3 +207,26 @@ class MasterService:
             setattr(st, k, v)
         await self.db.commit()
         return st
+
+    # Dropdowns
+    async def get_distinct_grades(self) -> list[str]:
+        return await self.repo.get_distinct_grades()
+
+    async def get_distinct_sizes(self) -> list[str]:
+        return await self.repo.get_distinct_sizes()
+
+    async def list_materials_dropdown(self) -> list[dict]:
+        materials = await self.repo.list_materials_dropdown()
+        return [
+            {
+                "id": m.id,
+                "code": m.code,
+                "name": m.name,
+                "grade": m.grade,
+                "size": m.size,
+                "unit": m.unit.symbol if m.unit else "NOS",
+                "minimum_stock": m.minimum_stock,
+            }
+            for m in materials
+        ]
+

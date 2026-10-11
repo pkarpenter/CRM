@@ -19,7 +19,9 @@ class Task(Base, SoftDeleteMixin, AuditMixin):
     This is the core of the task engine.
     """
     __tablename__ = "tasks"
-    __table_args__ = (        Index("ix_tasks_composite", "status", "task_type", "assigned_to"),
+    __table_args__ = (
+        Index("ix_tasks_composite", "status", "task_type", "assigned_to"),
+        Index("ix_tasks_so_type_status", "sales_order_id", "task_type", "status"),
     )
 
     sales_order_id: Mapped[str] = mapped_column(

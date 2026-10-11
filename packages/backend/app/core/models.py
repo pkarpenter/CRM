@@ -25,6 +25,8 @@ from app.modules.inventory.models import (
     MaterialReceipt,
     MaterialReservation,
     StockLedger,
+    StoreCheck,
+    StoreCheckItem,
 )
 from app.modules.masters.models import (
     Material,
@@ -53,6 +55,7 @@ from app.modules.purchase.models import (
     PurchaseOrderStatusHistory,
     PurchaseRequirement,
     PurchaseRequirementItem,
+    PurchaseRequirementStatusHistory,
     SupplierQuotation,
 )
 from app.modules.sales_orders.models import SalesOrder, SalesOrderItem
@@ -83,6 +86,8 @@ __all__ = [
     "MaterialReceipt",
     "MaterialReservation",
     "StockLedger",
+    "StoreCheck",
+    "StoreCheckItem",
     "Material",
     "MaterialCategory",
     "ProductionStageMaster",
@@ -103,6 +108,7 @@ __all__ = [
     "PurchaseOrderStatusHistory",
     "PurchaseRequirement",
     "PurchaseRequirementItem",
+    "PurchaseRequirementStatusHistory",
     "SupplierQuotation",
     "SalesOrder",
     "SalesOrderItem",

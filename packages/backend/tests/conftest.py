@@ -8,6 +8,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
 import app.core.models  # Register all models
@@ -18,7 +19,13 @@ from app.core.permissions import Permission
 
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 
-test_engine = create_async_engine(TEST_DB_URL, echo=False)
+# Use StaticPool for SQLite in-memory to maintain same connection across operations
+test_engine = create_async_engine(
+    TEST_DB_URL, 
+    echo=False,
+    poolclass=StaticPool,
+    connect_args={"check_same_thread": False}
+)
 test_session_factory = async_sessionmaker(test_engine, expire_on_commit=False, class_=AsyncSession)
 
 

@@ -107,6 +107,13 @@ async def test_full_sales_order_lifecycle(client: AsyncClient):
     )
     assert appr_res.status_code == 200
 
+    # Regression: approval must progress a CONFIRMED order to DESIGN_APPROVED
+    # (a refactor once reset the loaded sales order to None, silently
+    # skipping this transition).
+    so_after_approval = await client.get(f"/api/v1/sales-orders/{order_id}")
+    assert so_after_approval.status_code == 200
+    assert so_after_approval.json()["data"]["status"] == "DESIGN_APPROVED"
+
     # 8. BOM: Create Bill of Materials
     bom_res = await client.post(
         "/api/v1/bom",

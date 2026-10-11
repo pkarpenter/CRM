@@ -60,6 +60,7 @@ class Permission(str, Enum):
     INVENTORY_RESERVE = "inventory:reserve"
     INVENTORY_ISSUE = "inventory:issue"
     INVENTORY_RECEIVE = "inventory:receive"
+    INVENTORY_STORE_CHECK = "inventory:store_check"
 
     # ─── Purchase ─────────────────────────────────────────────────────────────
     PURCHASE_CREATE = "purchase:create"
@@ -138,7 +139,7 @@ ROLE_PERMISSIONS: dict[str, list[Permission]] = {
         Permission.SALES_ORDER_APPROVE,
         Permission.DESIGN_READ, Permission.DESIGN_APPROVE, Permission.DESIGN_REJECT,
         Permission.BOM_READ, Permission.BOM_APPROVE,
-        Permission.INVENTORY_READ,
+        Permission.INVENTORY_READ, Permission.INVENTORY_STORE_CHECK,
         Permission.PURCHASE_READ, Permission.PURCHASE_APPROVE,
         Permission.PLANNING_READ,
         Permission.PRODUCTION_READ,
@@ -185,7 +186,7 @@ ROLE_PERMISSIONS: dict[str, list[Permission]] = {
     "store": [
         Permission.INVENTORY_READ, Permission.INVENTORY_ADJUST,
         Permission.INVENTORY_RESERVE, Permission.INVENTORY_ISSUE,
-        Permission.INVENTORY_RECEIVE,
+        Permission.INVENTORY_RECEIVE, Permission.INVENTORY_STORE_CHECK,
         Permission.BOM_READ,
         Permission.PURCHASE_READ,
         Permission.TASK_READ, Permission.TASK_UPDATE,
@@ -279,17 +280,21 @@ class Permissions:
     BOM_CREATE = Permission.BOM_CREATE.value
     BOM_EDIT = Permission.BOM_UPDATE.value
     BOM_STORE_CHECK = Permission.BOM_READ.value
+    BOM_APPROVE = Permission.BOM_APPROVE.value
 
     INVENTORY_VIEW = Permission.INVENTORY_READ.value
     INVENTORY_INWARD = Permission.INVENTORY_RECEIVE.value
     INVENTORY_ISSUE = Permission.INVENTORY_ISSUE.value
     INVENTORY_RESERVE = Permission.INVENTORY_RESERVE.value
+    INVENTORY_STORE_CHECK = Permission.INVENTORY_STORE_CHECK.value
 
     PURCHASE_VIEW = Permission.PURCHASE_READ.value
     PURCHASE_CREATE_PR = Permission.PURCHASE_CREATE.value
     PURCHASE_CREATE_PO = Permission.PURCHASE_CREATE.value
     PURCHASE_APPROVE_PO = Permission.PURCHASE_APPROVE.value
     PURCHASE_RECORD_QUOTATION = Permission.PURCHASE_CREATE.value
+    PURCHASE_UPDATE = Permission.PURCHASE_UPDATE.value
+    PURCHASE_DELETE = Permission.PURCHASE_UPDATE.value
 
     PLANNING_VIEW = Permission.PLANNING_READ.value
     PLANNING_CREATE = Permission.PLANNING_CREATE.value

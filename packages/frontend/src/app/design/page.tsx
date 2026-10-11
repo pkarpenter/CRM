@@ -59,8 +59,19 @@ import {
   colorSchemeDark,
 } from "ag-grid-community";
 import { StatusBadge, PriorityBadge } from "@/components/ui/Badge";
-import { Drawer } from "@/components/ui/Drawer";
-import { Modal } from "@/components/ui/Modal";
+import { downloadTechnicalDocument, openDocumentInNewTab } from "@/lib/designDocExport";
+import { CreateDrawingDrawer } from "@/components/design/CreateDrawingDrawer";
+import { EditDrawingDrawer } from "@/components/design/EditDrawingDrawer";
+import { DrawingDetailsDrawer } from "@/components/design/DrawingDetailsDrawer";
+import { DeleteDrawingModal } from "@/components/design/DeleteDrawingModal";
+import { DeleteDocModal } from "@/components/design/DeleteDocModal";
+import { UploadDocModal } from "@/components/design/UploadDocModal";
+import { NewRevisionModal } from "@/components/design/NewRevisionModal";
+import { DrawingApprovalModal } from "@/components/design/DrawingApprovalModal";
+import { PreviewDocModal } from "@/components/design/PreviewDocModal";
+import { DateScheduleModal } from "@/components/design/DateScheduleModal";
+import { DrawingLogsModal } from "@/components/design/DrawingLogsModal";
+import { ActionMenuPopover } from "@/components/design/ActionMenuPopover";
 import { MOCK_DRAWINGS } from "@/lib/mockData";
 import {
   Drawing,
@@ -71,7 +82,7 @@ import {
   DrawingActivityLog,
 } from "@/types";
 import { useAuth } from "@/context/AuthContext";
-import { formatDate, formatDateTime } from "@/lib/utils";
+import { formatDate, formatDateTime, nowISTInputDateTime, toISTDateString } from "@/lib/utils";
 import api from "@/lib/api";
 
 // Register AG Grid Community modules
@@ -182,198 +193,6 @@ function getStatusBadgeStyle(st: string) {
   }
 }
 
-// Function to generate and trigger real download of a Technical Blueprint PDF/SVG
-function downloadTechnicalDocument(doc?: DesignDocument | null, drawing?: Drawing | null) {
-  if (!doc) return;
-  if (doc.file_url && (doc.file_url.startsWith("blob:") || doc.file_url.startsWith("http") || doc.file_url.startsWith("/"))) {
-    const a = document.createElement("a");
-    a.href = doc.file_url;
-    a.download = doc.file_name || "Technical_Blueprint.pdf";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    return;
-  }
-
-  // Generate an authentic SVG / HTML printable CAD document blob
-  const svgContent = `
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" width="1200" height="800" style="background:#09090b; font-family: monospace;">
-      <defs>
-        <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
-          <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1e1b4b" stroke-width="0.8" opacity="0.4"/>
-        </pattern>
-      </defs>
-      <rect width="100%" height="100%" fill="#09090b"/>
-      <rect width="100%" height="100%" fill="url(#grid)" />
-      
-      <!-- Border & Margin -->
-      <rect x="20" y="20" width="1160" height="760" fill="none" stroke="#8b5cf6" stroke-width="2"/>
-      <rect x="25" y="25" width="1150" height="750" fill="none" stroke="#3b82f6" stroke-width="0.8" opacity="0.6"/>
-
-      <!-- Title Block -->
-      <rect x="750" y="620" width="425" height="155" fill="#121215" stroke="#8b5cf6" stroke-width="1.5"/>
-      <line x1="750" y1="660" x2="1175" y2="660" stroke="#27272a" stroke-width="1"/>
-      <line x1="750" y1="710" x2="1175" y2="710" stroke="#27272a" stroke-width="1"/>
-      <line x1="950" y1="620" x2="950" y2="775" stroke="#27272a" stroke-width="1"/>
-
-      <text x="760" y="645" fill="#a1a1aa" font-size="11" font-weight="bold">FORGECRAFT ENGINEERING</text>
-      <text x="960" y="645" fill="#8b5cf6" font-size="13" font-weight="bold">${drawing?.drawing_number || "DWG-REF"}</text>
-
-      <text x="760" y="680" fill="#71717a" font-size="9">CLIENT / CUSTOMER:</text>
-      <text x="760" y="698" fill="#f4f4f5" font-size="11" font-weight="bold">${drawing?.customer_name || "Apex Engineering Ltd"}</text>
-
-      <text x="960" y="680" fill="#71717a" font-size="9">REVISION / STATUS:</text>
-      <text x="960" y="698" fill="#10b981" font-size="12" font-weight="bold">${doc.revision || drawing?.current_revision || "Rev A"} [APPROVED]</text>
-
-      <text x="760" y="730" fill="#71717a" font-size="9">DWG TITLE:</text>
-      <text x="760" y="748" fill="#f4f4f5" font-size="11" font-weight="bold">${doc.file_name}</text>
-
-      <text x="960" y="730" fill="#71717a" font-size="9">ENGINEER / DATE:</text>
-      <text x="960" y="748" fill="#fbbf24" font-size="10">${drawing?.assigned_to || "Marcus Vance"} • ${new Date().toISOString().split("T")[0]}</text>
-
-      <!-- Technical Orthographic Drawing Schematic -->
-      <g stroke="#38bdf8" stroke-width="1.8" fill="none">
-        <rect x="120" y="220" width="460" height="200" rx="8" stroke="#38bdf8" stroke-width="2"/>
-        <path d="M 120 220 C 60 220, 60 420, 120 420" stroke="#38bdf8" stroke-width="2" fill="#0284c715"/>
-        <path d="M 580 220 C 640 220, 640 420, 580 420" stroke="#38bdf8" stroke-width="2" fill="#0284c715"/>
-        <line x1="40" y1="320" x2="660" y2="320" stroke="#f43f5e" stroke-dasharray="10,4,2,4" stroke-width="1.2"/>
-        <rect x="220" y="160" width="45" height="60" stroke="#a855f7" stroke-width="1.5" fill="#581c8720"/>
-        <rect x="210" y="150" width="65" height="10" stroke="#a855f7" stroke-width="1.5"/>
-        <text x="215" y="140" fill="#c084fc" font-size="10" stroke="none">N1 (INLET Ø150)</text>
-
-        <rect x="420" y="160" width="45" height="60" stroke="#a855f7" stroke-width="1.5" fill="#581c8720"/>
-        <rect x="410" y="150" width="65" height="10" stroke="#a855f7" stroke-width="1.5"/>
-        <text x="415" y="140" fill="#c084fc" font-size="10" stroke="none">N2 (OUTLET Ø150)</text>
-
-        <rect x="330" y="420" width="35" height="50" stroke="#a855f7" stroke-width="1.5" fill="#581c8720"/>
-        <rect x="320" y="470" width="55" height="10" stroke="#a855f7" stroke-width="1.5"/>
-        <text x="310" y="500" fill="#c084fc" font-size="10" stroke="none">N3 (DRAIN Ø50)</text>
-
-        <path d="M 180 420 L 160 520 L 260 520 L 240 420 Z" stroke="#10b981" stroke-width="1.5" fill="#064e3b30"/>
-        <path d="M 460 420 L 440 520 L 540 520 L 520 420 Z" stroke="#10b981" stroke-width="1.5" fill="#064e3b30"/>
-      </g>
-
-      <g stroke="#fbbf24" stroke-width="1" fill="#fbbf24">
-        <line x1="120" y1="560" x2="580" y2="560"/>
-        <polyline points="130,556 120,560 130,564"/>
-        <polyline points="570,556 580,560 570,564"/>
-        <text x="310" y="580" fill="#fbbf24" font-size="12" font-weight="bold" stroke="none">L = 4,200 mm (SHELL LENGTH)</text>
-      </g>
-
-      <g stroke="#38bdf8" stroke-width="1.8" fill="none">
-        <circle cx="950" cy="320" r="100"/>
-        <circle cx="950" cy="320" r="88" stroke-dasharray="4,4" stroke="#a855f7"/>
-        <line x1="820" y1="320" x2="1080" y2="320" stroke="#f43f5e" stroke-dasharray="8,4,2,4" stroke-width="1"/>
-        <line x1="950" y1="190" x2="950" y2="450" stroke="#f43f5e" stroke-dasharray="8,4,2,4" stroke-width="1"/>
-        <text x="890" y="475" fill="#a1a1aa" font-size="11" stroke="none">SECTION A-A (FLANGE BOLT PATTERN)</text>
-      </g>
-
-      <text x="50" y="60" fill="#a855f7" font-size="13" font-weight="bold">ENGINEERING SPECIFICATIONS & NOTES:</text>
-      <text x="50" y="85" fill="#e4e4e7" font-size="10">1. DESIGN CODE: ASME BOILER & PRESSURE VESSEL CODE SEC VIII DIV 1 (LATEST ED.)</text>
-      <text x="50" y="105" fill="#e4e4e7" font-size="10">2. MATERIAL OF CONSTRUCTION: SHELL - SA516 GR 70, TUBES - SA249 TP304L, FLANGES - SA105</text>
-      <text x="50" y="125" fill="#e4e4e7" font-size="10">3. DESIGN PRESSURE: SHELL SIDE 24.5 BAR(G) / TUBE SIDE 16.0 BAR(G) @ 250°C</text>
-    </svg>
-  `;
-
-  const blob = new Blob([svgContent], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = doc.file_name ? doc.file_name.replace(/\.[^/.]+$/, "") + "_Blueprint.svg" : "Engineering_Blueprint.svg";
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
-
-// Function to open raw document / vector CAD blueprint in a new browser tab
-function openDocumentInNewTab(doc?: DesignDocument | null, drawing?: Drawing | null) {
-  if (!doc) return;
-  if (doc.file_url) {
-    window.open(doc.file_url, "_blank");
-    return;
-  }
-
-  const printWindow = window.open("", "_blank");
-  if (!printWindow) return;
-
-  const html = `
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title>${doc.file_name} — ForgeCraft CAD Vault</title>
-        <style>
-          body { margin: 0; background: #09090b; color: #f4f4f5; font-family: monospace; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
-          .header { width: 100%; max-width: 1200px; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #27272a; }
-          .btn { background: #8b5cf6; color: white; border: none; padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: bold; font-family: sans-serif; }
-          .btn:hover { background: #7c3aed; }
-          svg { width: 100%; max-width: 1200px; height: auto; margin: 20px auto; border-radius: 12px; box-shadow: 0 0 40px rgba(0,0,0,0.8); }
-        </style>
-      </head>
-      <body>
-        <div class="header">
-          <div>
-            <h2 style="margin: 0; color: #a855f7;">${doc.file_name}</h2>
-            <p style="margin: 4px 0 0; color: #a1a1aa; font-size: 12px;">Drawing: ${drawing?.drawing_number || "DWG-REF"} • ${doc.doc_type} • ${doc.revision || "Rev A"} • ForgeCraft Engineering</p>
-          </div>
-          <button class="btn" onclick="window.print()">🖨️ Print Blueprint</button>
-        </div>
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" width="1200" height="800" style="background:#09090b;">
-          <defs>
-            <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
-              <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1e1b4b" stroke-width="0.8" opacity="0.4"/>
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="#09090b"/>
-          <rect width="100%" height="100%" fill="url(#grid)" />
-          <rect x="20" y="20" width="1160" height="760" fill="none" stroke="#8b5cf6" stroke-width="2"/>
-          
-          <rect x="750" y="620" width="425" height="155" fill="#121215" stroke="#8b5cf6" stroke-width="1.5"/>
-          <text x="760" y="645" fill="#a1a1aa" font-size="11" font-weight="bold">FORGECRAFT ENGINEERING CAD VAULT</text>
-          <text x="960" y="645" fill="#8b5cf6" font-size="13" font-weight="bold">${drawing?.drawing_number || "DWG-REF"}</text>
-          <text x="760" y="680" fill="#71717a" font-size="9">CLIENT / CUSTOMER:</text>
-          <text x="760" y="698" fill="#f4f4f5" font-size="11" font-weight="bold">${drawing?.customer_name || "Apex Engineering Ltd"}</text>
-          <text x="960" y="680" fill="#71717a" font-size="9">REVISION / STATUS:</text>
-          <text x="960" y="698" fill="#10b981" font-size="12" font-weight="bold">${doc.revision || drawing?.current_revision || "Rev A"} [APPROVED]</text>
-          <text x="760" y="730" fill="#71717a" font-size="9">DWG TITLE:</text>
-          <text x="760" y="748" fill="#f4f4f5" font-size="11" font-weight="bold">${doc.file_name}</text>
-          <text x="960" y="730" fill="#71717a" font-size="9">ENGINEER / DATE:</text>
-          <text x="960" y="748" fill="#fbbf24" font-size="10">${drawing?.assigned_to || "Marcus Vance"} • ${new Date().toISOString().split("T")[0]}</text>
-
-          <g stroke="#38bdf8" stroke-width="1.8" fill="none">
-            <rect x="120" y="220" width="460" height="200" rx="8" stroke="#38bdf8" stroke-width="2"/>
-            <path d="M 120 220 C 60 220, 60 420, 120 420" stroke="#38bdf8" stroke-width="2" fill="#0284c715"/>
-            <path d="M 580 220 C 640 220, 640 420, 580 420" stroke="#38bdf8" stroke-width="2" fill="#0284c715"/>
-            <line x1="40" y1="320" x2="660" y2="320" stroke="#f43f5e" stroke-dasharray="10,4,2,4" stroke-width="1.2"/>
-            <rect x="220" y="160" width="45" height="60" stroke="#a855f7" stroke-width="1.5" fill="#581c8720"/>
-            <rect x="210" y="150" width="65" height="10" stroke="#a855f7" stroke-width="1.5"/>
-            <text x="215" y="140" fill="#c084fc" font-size="10" stroke="none">N1 (INLET Ø150)</text>
-            <rect x="420" y="160" width="45" height="60" stroke="#a855f7" stroke-width="1.5" fill="#581c8720"/>
-            <rect x="410" y="150" width="65" height="10" stroke="#a855f7" stroke-width="1.5"/>
-            <text x="415" y="140" fill="#c084fc" font-size="10" stroke="none">N2 (OUTLET Ø150)</text>
-            <rect x="330" y="420" width="35" height="50" stroke="#a855f7" stroke-width="1.5" fill="#581c8720"/>
-            <rect x="320" y="470" width="55" height="10" stroke="#a855f7" stroke-width="1.5"/>
-            <text x="310" y="500" fill="#c084fc" font-size="10" stroke="none">N3 (DRAIN Ø50)</text>
-          </g>
-
-          <g stroke="#fbbf24" stroke-width="1" fill="#fbbf24">
-            <line x1="120" y1="560" x2="580" y2="560"/>
-            <polyline points="130,556 120,560 130,564"/>
-            <polyline points="570,556 580,560 570,564"/>
-            <text x="310" y="580" fill="#fbbf24" font-size="12" font-weight="bold" stroke="none">L = 4,200 mm (SHELL LENGTH)</text>
-          </g>
-
-          <text x="50" y="60" fill="#a855f7" font-size="13" font-weight="bold">ENGINEERING SPECIFICATIONS & NOTES:</text>
-          <text x="50" y="85" fill="#e4e4e7" font-size="10">1. DESIGN CODE: ASME BOILER & PRESSURE VESSEL CODE SEC VIII DIV 1</text>
-          <text x="50" y="105" fill="#e4e4e7" font-size="10">2. MATERIAL OF CONSTRUCTION: SHELL - SA516 GR 70, TUBES - SA249 TP304L</text>
-        </svg>
-      </body>
-    </html>
-  `;
-
-  printWindow.document.write(html);
-  printWindow.document.close();
-}
 
 // Helper to detect client-side mock IDs vs persisted backend UUIDs
 const isMockId = (id?: string | null): boolean => {
@@ -385,8 +204,30 @@ const isMockId = (id?: string | null): boolean => {
 
 export default function DesignPage() {
   const { user } = useAuth();
-  const [drawings, setDrawings] = useState<Drawing[]>(MOCK_DRAWINGS);
-  const [selectedDrawing, setSelectedDrawing] = useState<Drawing>(MOCK_DRAWINGS[0]);
+  const [drawings, setDrawings] = useState<Drawing[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("crm_drawings_cache");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch {}
+    }
+    return MOCK_DRAWINGS;
+  });
+  const [selectedDrawing, setSelectedDrawing] = useState<Drawing>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("crm_drawings_cache");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed[0];
+        }
+      } catch {}
+    }
+    return MOCK_DRAWINGS[0];
+  });
   const [salesOrders, setSalesOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [gridApi, setGridApi] = useState<any>(null);
@@ -458,18 +299,31 @@ export default function DesignPage() {
   const [approvalDateTime, setApprovalDateTime] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Fetch drawings and sales orders from backend
+  // Performance guards: single-flight approval, throttled status, debounced search
+  const [isApproving, setIsApproving] = useState(false);
+  const approvalAbortRef = useRef<AbortController | null>(null);
+  const lastStatusChangeRef = useRef<number>(0);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  // Fetch drawings and sales orders from backend (parallel, not sequential)
   const loadData = async () => {
     setLoading(true);
     try {
-      // 1. Fetch live sales orders
-      const soRes = await api.get("/sales-orders?page=1&page_size=100");
+      // Parallel fan-out: sequential awaits doubled WAN latency (2 x ~4s in trace)
+      const [soRes, dwgRes] = await Promise.all([
+        api.get("/sales-orders?page=1&page_size=50"),
+        api.get("/design/drawings?page=1&page_size=50"),
+      ]);
       if (soRes.data?.data) {
         setSalesOrders(soRes.data.data);
       }
 
       // 2. Fetch live drawings
-      const dwgRes = await api.get("/design/drawings?page=1&page_size=100");
       if (dwgRes.data?.data && Array.isArray(dwgRes.data.data) && dwgRes.data.data.length > 0) {
         const fetchedDrawings: Drawing[] = dwgRes.data.data.map((d: any) => ({
           ...d,
@@ -483,6 +337,19 @@ export default function DesignPage() {
         if (fetchedDrawings.length > 0) {
           setSelectedDrawing(fetchedDrawings[0]);
         }
+      } else {
+        if (typeof window !== "undefined") {
+          const saved = localStorage.getItem("crm_drawings_cache");
+          if (saved) {
+            try {
+              const parsed = JSON.parse(saved);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                setDrawings(parsed);
+                setSelectedDrawing(parsed[0]);
+              }
+            } catch {}
+          }
+        }
       }
     } catch (err) {
       console.warn("Could not load backend data, using local state & mocks:", err);
@@ -491,9 +358,34 @@ export default function DesignPage() {
     }
   };
 
+  // Synchronize drawings changes to localStorage and dispatch update event
+  useEffect(() => {
+    if (typeof window !== "undefined" && drawings && drawings.length > 0) {
+      localStorage.setItem("crm_drawings_cache", JSON.stringify(drawings));
+      window.dispatchEvent(new Event("crm_drawings_updated"));
+    }
+  }, [drawings]);
+
   useEffect(() => {
     loadData();
   }, []);
+
+  // Filter out Sales Orders that already have a drawing created in the drawings table
+  const availableSalesOrders = useMemo(() => {
+    return salesOrders.filter((so) => {
+      // If editing an existing drawing, allow keeping its currently linked sales order
+      if (editDrawerOpen && selectedDrawing?.sales_order_id === so.id) {
+        return true;
+      }
+      // Exclude sales orders already linked to any drawing in the drawings list
+      const alreadyLinked = drawings.some(
+        (dwg) =>
+          (dwg.sales_order_id && dwg.sales_order_id === so.id) ||
+          (dwg.sales_order_number && dwg.sales_order_number?.toLowerCase() === so.order_number?.toLowerCase())
+      );
+      return !alreadyLinked;
+    });
+  }, [salesOrders, drawings, editDrawerOpen, selectedDrawing, formData.sales_order_id]);
 
   // Helper to map linked sales order
   const getLinkedOrder = (soId?: string, soNum?: string) => {
@@ -571,10 +463,10 @@ export default function DesignPage() {
     [dateFilter, customStartDate, customEndDate]
   );
 
-  // Filtered drawings list (Combined Search, Status, and Date Filter)
+  // Filtered drawings list (debounced search → no re-filter storm on every keystroke)
   const filteredDrawings = useMemo(() => {
     return drawings.filter((d) => {
-      const q = searchQuery.toLowerCase().trim();
+      const q = debouncedSearch.toLowerCase().trim();
       const matchesSearch =
         !q ||
         d.drawing_number?.toLowerCase().includes(q) ||
@@ -594,7 +486,7 @@ export default function DesignPage() {
 
       return matchesSearch && matchesStatus && matchesDate;
     });
-  }, [drawings, searchQuery, statusFilter, checkDateMatch]);
+  }, [drawings, debouncedSearch, statusFilter, checkDateMatch]);
 
   // Keep selected drawing in sync
   useEffect(() => {
@@ -608,8 +500,11 @@ export default function DesignPage() {
     }
   }, [drawings, filteredDrawings, selectedDrawing?.id]);
 
-  // Quick Status Change with Automatic Duration & Audit Logging
+  // Quick Status Change with Automatic Duration & Audit Logging (throttled 800ms)
   const handleQuickStatusChange = async (drawingId: string, newStatus: DrawingStatus) => {
+    const nowMs = Date.now();
+    if (nowMs - lastStatusChangeRef.current < 800) return;
+    lastStatusChangeRef.current = nowMs;
     const targetDrawing = drawings.find((d) => d.id === drawingId);
     if (!targetDrawing || targetDrawing.status === newStatus) return;
 
@@ -617,8 +512,7 @@ export default function DesignPage() {
     if (newStatus === "Approved" || newStatus === "Revision Required") {
       setSelectedDrawing(targetDrawing);
       setReviewAction(newStatus === "Approved" ? "APPROVED" : "REVISION_REQUIRED");
-      const now = new Date();
-      const localISO = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      const localISO = nowISTInputDateTime();
       setApprovalDateTime(localISO);
       setReviewComments("");
       setApprovalModalOpen(true);
@@ -748,8 +642,8 @@ export default function DesignPage() {
       product_description: "",
       quantity: 1,
       assigned_to: user?.full_name || "Marcus Vance (CAD Lead)",
-      design_start_date: new Date().toISOString().split("T")[0],
-      target_completion_date: new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0],
+      design_start_date: toISTDateString(new Date()),
+      target_completion_date: toISTDateString(new Date(Date.now() + 7 * 86400000)),
       actual_completion_date: "",
       current_revision: "Rev A",
       status: "Pending",
@@ -1175,67 +1069,137 @@ export default function DesignPage() {
     setNewRevisionModalOpen(false);
   };
 
-  // Review & Sign-Off Submit with Activity Logging
+  // Review & Sign-Off Submit — the server is the source of truth.
+  // Never mark the UI Approved when the request fails.
+  const [approvalError, setApprovalError] = useState<string | null>(null);
+
+  // Backend error contract: { success: false, error: { code, message, details }, request_id }
+  // (FastAPI-style { detail } and plain { message } bodies are also handled.)
+  const getServerError = (err: any): { message: string; ref: string } => {
+    const data = err?.response?.data;
+    const message =
+      data?.error?.message || data?.detail || data?.message || err?.message || "Approval request failed";
+    const ref = data?.request_id ? ` (Ref: ${String(data.request_id).slice(0, 8)})` : "";
+    return { message, ref };
+  };
+
+  // Cancel the in-flight request on unmount only (aborting on submit causes self-cancelled failures)
+  useEffect(() => {
+    return () => {
+      approvalAbortRef.current?.abort();
+    };
+  }, []);
+
   const handleReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    const finalStatus: DrawingStatus = reviewAction === "APPROVED" ? "Approved" : "Revision Required";
-    const approverName = user?.full_name || "Alexander Wright (Executive Admin)";
-    const decisionTime = approvalDateTime ? new Date(approvalDateTime).toISOString() : new Date().toISOString();
-    const commentReason = reviewComments.trim() || (reviewAction === "APPROVED" ? "Cleared for fabrication" : "Revision requested by engineering reviewer");
+    if (isApproving) return; // debounce double-click: screenshot showed 3x approval calls
+    setIsApproving(true);
+    setApprovalError(null);
+    const controller = new AbortController();
+    approvalAbortRef.current = controller;
+    const signal = controller.signal;
+    try {
+      const finalStatus: DrawingStatus = reviewAction === "APPROVED" ? "Approved" : "Revision Required";
+      const approverName = user?.full_name || "Alexander Wright (Executive Admin)";
+      const decisionTime = approvalDateTime ? new Date(approvalDateTime).toISOString() : new Date().toISOString();
+      const commentReason = reviewComments.trim() || (reviewAction === "APPROVED" ? "Cleared for fabrication" : "Revision requested by engineering reviewer");
 
-    const lastActivity = selectedDrawing.activity_logs?.[0];
-    const duration = formatDuration(lastActivity?.created_at || selectedDrawing.created_at, decisionTime);
+      const lastActivity = selectedDrawing.activity_logs?.[0];
+      const duration = formatDuration(lastActivity?.created_at || selectedDrawing.created_at, decisionTime);
 
-    const signoffLog: DrawingActivityLog = {
-      id: `log-${Date.now()}`,
-      drawing_id: selectedDrawing.id,
-      action_type: "SIGN_OFF",
-      description: `Formal review decision: ${finalStatus} by ${approverName}`,
-      reason: commentReason,
-      previous_value: selectedDrawing.status,
-      new_value: finalStatus,
-      changed_by: approverName,
-      duration_from_previous: duration,
-      created_at: decisionTime,
-    };
+      const signoffLog: DrawingActivityLog = {
+        id: `log-${Date.now()}`,
+        drawing_id: selectedDrawing.id,
+        action_type: "SIGN_OFF",
+        description: `Formal review decision: ${finalStatus} by ${approverName}`,
+        reason: commentReason,
+        previous_value: selectedDrawing.status,
+        new_value: finalStatus,
+        changed_by: approverName,
+        duration_from_previous: duration,
+        created_at: decisionTime,
+      };
 
-    if (selectedDrawing.revisions && selectedDrawing.revisions.length > 0) {
-      const latestRevId = selectedDrawing.revisions[0].id;
-      if (!isMockId(latestRevId)) {
+      // Reload the server state after a failure: the commit may have succeeded
+      // even though the response never arrived. Show the actual status instead
+      // of a false Approved state.
+      const reconcileFromServer = async () => {
         try {
-          await api.post(`/design/revisions/${latestRevId}/approval`, {
-            action: reviewAction,
-            comments: commentReason,
-          });
-        } catch (err) {
-          console.warn("API approval error fallback:", err);
+          const reRes = await api.get(`/design/drawings/${selectedDrawing.id}`);
+          const fresh = reRes.data?.data;
+          if (fresh) {
+            const reconciled: Drawing = {
+              ...selectedDrawing,
+              ...fresh,
+              documents: fresh.documents ?? selectedDrawing.documents ?? [],
+              revisions: fresh.revisions ?? selectedDrawing.revisions ?? [],
+            };
+            setDrawings((prev) => prev.map((d) => (d.id === selectedDrawing.id ? reconciled : d)));
+            setSelectedDrawing(reconciled);
+          }
+        } catch {
+          // Reconcile failed — keep the previous status.
+        }
+      };
+
+      // Server confirmation is mandatory for persisted drawings. Mock-only
+      // drawings keep the previous local-only behavior.
+      const drawingIsMock = isMockId(selectedDrawing.id);
+      if (!drawingIsMock) {
+        const latestRevId = selectedDrawing.revisions?.[0]?.id;
+        if (!latestRevId || isMockId(latestRevId)) {
+          await reconcileFromServer();
+          setApprovalError(
+            "Approval failed: No saved revision found for this drawing. Please create a revision first and retry."
+          );
+          return;
+        }
+        try {
+          await api.post(
+            `/design/revisions/${latestRevId}/approval`,
+            {
+              action: reviewAction,
+              comments: commentReason,
+            },
+            { signal, timeout: 30000 }
+          );
+        } catch (err: any) {
+          if (err?.code === "ERR_CANCELED" || signal.aborted) return;
+          const { message, ref } = getServerError(err);
+          await reconcileFromServer();
+          setApprovalError(
+            `Approval failed: ${message}${ref}. The page has reloaded the current status from the server — please retry.`
+          );
+          return;
         }
       }
-    }
 
-    const updatedSelected: Drawing = {
-      ...selectedDrawing,
-      status: finalStatus,
-      approved_by: approverName,
-      approved_at: decisionTime,
-      approval_reason: commentReason,
-      actual_completion_date: finalStatus === "Approved" ? decisionTime : selectedDrawing.actual_completion_date,
-      revisions: selectedDrawing.revisions.map((r, idx) =>
-        idx === 0
-          ? {
-              ...r,
-              status: finalStatus,
-              comments: commentReason || r.comments,
-            }
-          : r
-      ),
-      activity_logs: [signoffLog, ...(selectedDrawing.activity_logs || [])],
-    };
-    const updatedList = drawings.map((d) => (d.id === selectedDrawing.id ? updatedSelected : d));
-    setDrawings(updatedList);
-    setSelectedDrawing(updatedSelected);
-    setApprovalModalOpen(false);
-    setReviewComments("");
+      const updatedSelected: Drawing = {
+        ...selectedDrawing,
+        status: finalStatus,
+        approved_by: approverName,
+        approved_at: decisionTime,
+        approval_reason: commentReason,
+        actual_completion_date: finalStatus === "Approved" ? decisionTime : selectedDrawing.actual_completion_date,
+        revisions: selectedDrawing.revisions.map((r, idx) =>
+          idx === 0
+            ? {
+                ...r,
+                status: finalStatus,
+                comments: commentReason || r.comments,
+              }
+            : r
+        ),
+        activity_logs: [signoffLog, ...(selectedDrawing.activity_logs || [])],
+      };
+      const updatedList = drawings.map((d) => (d.id === selectedDrawing.id ? updatedSelected : d));
+      setDrawings(updatedList);
+      setSelectedDrawing(updatedSelected);
+      setApprovalModalOpen(false);
+      setReviewComments("");
+    } finally {
+      setIsApproving(false);
+    }
   };
 
   // Format file size
@@ -1955,8 +1919,7 @@ export default function DesignPage() {
                       <button
                         onClick={() => {
                           setReviewAction("APPROVED");
-                          const now = new Date();
-                          const localISO = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+                          const localISO = nowISTInputDateTime();
                           setApprovalDateTime(localISO);
                           setReviewComments("");
                           setApprovalModalOpen(true);
@@ -2318,1716 +2281,173 @@ export default function DesignPage() {
         </div>
       )}
 
-      {/* ─── SIDE DRAWER 1: Create New Design / Drawing Form (Slide-in with Cross Button) ─── */}
-      <Drawer
+      {/* ─── Modular Drawers & Modals ─── */}
+      <CreateDrawingDrawer
         isOpen={createDrawerOpen}
         onClose={() => setCreateDrawerOpen(false)}
-        title="Create New Engineering Drawing"
-        description="Register a new CAD drawing linked to a sales order with engineer assignment and deadlines."
-        icon={Compass}
-        maxWidth="2xl"
-      >
-        <form onSubmit={handleCreateSubmit} className="space-y-5">
-          {/* Sales Order Selection */}
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-            <label className="text-xs font-bold text-blue-400 block uppercase tracking-wider flex items-center gap-1.5">
-              <ShoppingCart className="w-3.5 h-3.5" />
-              Link to Commercial Sales Order
-            </label>
-            <select
-              value={formData.sales_order_id}
-              onChange={(e) => handleSalesOrderSelect(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-            >
-              <option value="">-- Standalone Drawing (No Sales Order Linked) --</option>
-              {salesOrders.map((so) => (
-                <option key={so.id} value={so.id}>
-                  {so.order_number} — {so.customer_name || so.customer?.company_name || "Customer"} ({so.title || so.product_description})
-                </option>
-              ))}
-            </select>
-          </div>
+        formData={formData}
+        setFormData={setFormData}
+        availableSalesOrders={availableSalesOrders}
+        handleSalesOrderSelect={handleSalesOrderSelect}
+        handleCreateSubmit={handleCreateSubmit}
+        drawingStatuses={DRAWING_STATUSES}
+      />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Drawing Number *
-              </label>
-              <input
-                type="text"
-                required
-                value={formData.drawing_number}
-                onChange={(e) => setFormData({ ...formData, drawing_number: e.target.value })}
-                placeholder="e.g. DWG-2026-0045-GA"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Revision Tag *
-              </label>
-              <input
-                type="text"
-                required
-                value={formData.current_revision}
-                onChange={(e) => setFormData({ ...formData, current_revision: e.target.value })}
-                placeholder="e.g. Rev A or Rev 0"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-violet-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1">
-              Drawing Title / Nomenclature *
-            </label>
-            <input
-              type="text"
-              required
-              value={formData.title}
-              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-              placeholder="e.g. General Arrangement — Dual Pressure Vessel 5000L"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Customer Name
-              </label>
-              <input
-                type="text"
-                value={formData.customer_name}
-                onChange={(e) => setFormData({ ...formData, customer_name: e.target.value })}
-                placeholder="e.g. Apex Engineering Ltd"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Quantity (Units)
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={formData.quantity}
-                onChange={(e) => setFormData({ ...formData, quantity: Number(e.target.value) || 1 })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1">
-              Product Scope & Engineering Description
-            </label>
-            <textarea
-              rows={2}
-              value={formData.product_description}
-              onChange={(e) => setFormData({ ...formData, product_description: e.target.value })}
-              placeholder="ASME codes, material grades, nozzle schedule details..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Design Assigned To
-              </label>
-              <input
-                type="text"
-                value={formData.assigned_to}
-                onChange={(e) => setFormData({ ...formData, assigned_to: e.target.value })}
-                placeholder="e.g. Marcus Vance (CAD Lead)"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Initial Status
-              </label>
-              <select
-                value={formData.status}
-                onChange={(e) => setFormData({ ...formData, status: e.target.value as DrawingStatus })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              >
-                {DRAWING_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Dates Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                Design Start Date
-              </label>
-              <input
-                type="date"
-                value={formData.design_start_date}
-                onChange={(e) => setFormData({ ...formData, design_start_date: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                Target Completion Date
-              </label>
-              <input
-                type="date"
-                value={formData.target_completion_date}
-                onChange={(e) => setFormData({ ...formData, target_completion_date: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                Actual Completion Date
-              </label>
-              <input
-                type="date"
-                value={formData.actual_completion_date}
-                onChange={(e) => setFormData({ ...formData, actual_completion_date: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-          </div>
-
-          {/* Form Actions */}
-          <div className="pt-6 border-t border-slate-800 flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setCreateDrawerOpen(false)}
-              className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-violet-600/30 transition-all"
-            >
-              Create Drawing Record
-            </button>
-          </div>
-        </form>
-      </Drawer>
-
-      {/* ─── SIDE DRAWER 2: Edit Design / Drawing Form (Slide-in with Cross Button) ─── */}
-      <Drawer
+      <EditDrawingDrawer
         isOpen={editDrawerOpen}
         onClose={() => setEditDrawerOpen(false)}
-        title={`Edit Drawing: ${selectedDrawing?.drawing_number}`}
-        description="Update specifications, linked order, assigned engineer, and completion dates."
-        icon={Edit3}
-        maxWidth="2xl"
-      >
-        <form onSubmit={handleEditSubmit} className="space-y-5">
-          {/* Sales Order Selection */}
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-            <label className="text-xs font-bold text-blue-400 block uppercase tracking-wider flex items-center gap-1.5">
-              <ShoppingCart className="w-3.5 h-3.5" />
-              Linked Sales Order
-            </label>
-            <select
-              value={formData.sales_order_id}
-              onChange={(e) => handleSalesOrderSelect(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-            >
-              <option value="">-- Standalone (No Sales Order Linked) --</option>
-              {salesOrders.map((so) => (
-                <option key={so.id} value={so.id}>
-                  {so.order_number} — {so.customer_name || so.customer?.company_name || "Customer"}
-                </option>
-              ))}
-            </select>
-          </div>
+        selectedDrawing={selectedDrawing}
+        formData={formData}
+        setFormData={setFormData}
+        availableSalesOrders={availableSalesOrders}
+        handleSalesOrderSelect={handleSalesOrderSelect}
+        handleEditSubmit={handleEditSubmit}
+        drawingStatuses={DRAWING_STATUSES}
+      />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Drawing Number *
-              </label>
-              <input
-                type="text"
-                required
-                value={formData.drawing_number}
-                onChange={(e) => setFormData({ ...formData, drawing_number: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Current Revision *
-              </label>
-              <input
-                type="text"
-                required
-                value={formData.current_revision}
-                onChange={(e) => setFormData({ ...formData, current_revision: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-violet-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1">
-              Drawing Title *
-            </label>
-            <input
-              type="text"
-              required
-              value={formData.title}
-              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Customer Name
-              </label>
-              <input
-                type="text"
-                value={formData.customer_name}
-                onChange={(e) => setFormData({ ...formData, customer_name: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Quantity
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={formData.quantity}
-                onChange={(e) => setFormData({ ...formData, quantity: Number(e.target.value) || 1 })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1">
-              Product Description
-            </label>
-            <textarea
-              rows={2}
-              value={formData.product_description}
-              onChange={(e) => setFormData({ ...formData, product_description: e.target.value })}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Design Assigned To
-              </label>
-              <input
-                type="text"
-                value={formData.assigned_to}
-                onChange={(e) => setFormData({ ...formData, assigned_to: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Drawing Status
-              </label>
-              <select
-                value={formData.status}
-                onChange={(e) => setFormData({ ...formData, status: e.target.value as DrawingStatus })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              >
-                {DRAWING_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Dates Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
-                  <Lock className="w-3 h-3 text-amber-400" />
-                  <span>Start Date (Fixed)</span>
-                </label>
-                <span className="text-[10px] text-amber-400">Locked</span>
-              </div>
-              <input
-                type="date"
-                disabled
-                readOnly
-                value={formData.design_start_date}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-400 opacity-70 cursor-not-allowed"
-              />
-              <p className="text-[10px] text-slate-500 mt-1">Initial creation date is permanent.</p>
-            </div>
-
-            <div>
-              <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                Target Completion Date
-              </label>
-              <input
-                type="date"
-                value={formData.target_completion_date}
-                onChange={(e) => setFormData({ ...formData, target_completion_date: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                Actual Completion Date
-              </label>
-              <input
-                type="date"
-                value={formData.actual_completion_date}
-                onChange={(e) => setFormData({ ...formData, actual_completion_date: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-          </div>
-
-          {/* Actions */}
-          <div className="pt-6 border-t border-slate-800 flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setEditDrawerOpen(false)}
-              className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow-lg shadow-violet-600/30"
-            >
-              Save Changes
-            </button>
-          </div>
-        </form>
-      </Drawer>
-
-      {/* ─── SIDE DRAWER 3: Quick Inspector, Documents Vault & Audit Logs ─── */}
-      <Drawer
+      <DrawingDetailsDrawer
         isOpen={detailsDrawerOpen}
         onClose={() => setDetailsDrawerOpen(false)}
-        title={selectedDrawing?.title || "Drawing Details"}
-        description={`${selectedDrawing?.drawing_number || ""} • ${selectedDrawing?.current_revision || "Rev A"} • ${selectedDrawing?.customer_name || ""}`}
-        icon={FileText}
-        maxWidth="2xl"
-      >
-        {selectedDrawing && (
-          <div className="space-y-6">
-            {/* Quick Status Bar with Interactive Dropdown */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-slate-950 border border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <span className="font-mono text-xs text-violet-400 font-extrabold">
-                  {selectedDrawing.drawing_number}
-                </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-violet-950/60 text-violet-300 border border-violet-800/40">
-                  {selectedDrawing.current_revision || "Rev A"}
-                </span>
-                {/* Live Status Dropdown */}
-                <div className="relative">
-                  <select
-                    value={selectedDrawing.status}
-                    onChange={(e) => handleQuickStatusChange(selectedDrawing.id, e.target.value as DrawingStatus)}
-                    className={`appearance-none pl-3 pr-7 py-1 rounded-xl text-xs font-bold border transition-all cursor-pointer focus:outline-none ${getStatusBadgeStyle(
-                      selectedDrawing.status
-                    )}`}
-                  >
-                    {DRAWING_STATUSES.map((st) => (
-                      <option key={st} value={st} className="bg-slate-900 text-slate-100 font-medium">
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="w-3.5 h-3.5 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none opacity-80" />
-                </div>
-              </div>
+        selectedDrawing={selectedDrawing}
+        activeLinkedOrder={activeLinkedOrder}
+        handleQuickStatusChange={handleQuickStatusChange}
+        getStatusBadgeStyle={getStatusBadgeStyle}
+        drawingStatuses={DRAWING_STATUSES}
+        onOpenEdit={handleOpenEdit}
+        onOpenSignOff={() => {
+          setReviewAction("APPROVED");
+          const localISO = nowISTInputDateTime();
+          setApprovalDateTime(localISO);
+          setReviewComments("");
+          setApprovalModalOpen(true);
+        }}
+        onOpenDateModal={handleOpenDateModal}
+        onOpenDocUpload={handleOpenDocUpload}
+        onOpenDocPreview={handleOpenDocPreview}
+        promptDeleteDoc={promptDeleteDoc}
+        onOpenNewRevision={() => setNewRevisionModalOpen(true)}
+      />
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleOpenEdit(selectedDrawing);
-                    setDetailsDrawerOpen(false);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1 border border-slate-700"
-                >
-                  <Edit3 className="w-3 h-3 text-amber-400" />
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDetailsDrawerOpen(false);
-                    setReviewAction("APPROVED");
-                    const now = new Date();
-                    const localISO = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-                    setApprovalDateTime(localISO);
-                    setReviewComments("");
-                    setApprovalModalOpen(true);
-                  }}
-                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 shadow-sm"
-                >
-                  <CheckCircle2 className="w-3 h-3" />
-                  Sign-off
-                </button>
-              </div>
-            </div>
-
-            {/* Specifications Matrix */}
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-500 block mb-1">
-                  Sales Order No.
-                </span>
-                <span className="font-mono font-bold text-blue-400">
-                  {selectedDrawing.sales_order_number || activeLinkedOrder?.order_number || "—"}
-                </span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-500 block mb-1">
-                  Customer
-                </span>
-                <span className="font-semibold text-slate-200 truncate block">
-                  {selectedDrawing.customer_name || "Apex Engineering Ltd"}
-                </span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-500 block mb-1">
-                  Assigned Engineer
-                </span>
-                <span className="font-medium text-amber-300">
-                  {selectedDrawing.assigned_to || "Unassigned"}
-                </span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-500 block mb-1">
-                  Quantity
-                </span>
-                <span className="font-bold text-white">
-                  {selectedDrawing.quantity || 1} Units
-                </span>
-              </div>
-            </div>
-
-            {/* Engineering Review & Decision Sign-Off Banner */}
-            <div className={`p-4 rounded-xl border text-xs space-y-2.5 ${
-              selectedDrawing.status === "Approved"
-                ? "bg-emerald-950/20 border-emerald-500/30 text-emerald-300"
-                : selectedDrawing.status === "Revision Required"
-                ? "bg-rose-950/20 border-rose-500/30 text-rose-300"
-                : "bg-slate-950 border-slate-800 text-slate-400"
-            }`}>
-              <div className="flex items-center justify-between">
-                <span className="font-bold uppercase tracking-wider text-[10px] flex items-center gap-1.5">
-                  {selectedDrawing.status === "Approved" ? (
-                    <>
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                      Approved for Fabrication
-                    </>
-                  ) : selectedDrawing.status === "Revision Required" ? (
-                    <>
-                      <XCircle className="w-4 h-4 text-rose-400" />
-                      Revision Required / Rejected
-                    </>
-                  ) : (
-                    <>
-                      <Clock className="w-4 h-4 text-amber-400" />
-                      Engineering Review Pending
-                    </>
-                  )}
-                </span>
-                {(selectedDrawing.approved_at || selectedDrawing.actual_completion_date) && (
-                  <span className="font-mono text-[10px] text-slate-400">
-                    {formatDateTime(selectedDrawing.approved_at || selectedDrawing.actual_completion_date)}
-                  </span>
-                )}
-              </div>
-
-              {selectedDrawing.approved_by && (
-                <div className="text-[11px] text-slate-300">
-                  <span className="text-slate-400 font-medium">Decided by:</span>{" "}
-                  <strong className="text-white font-semibold">{selectedDrawing.approved_by}</strong>
-                </div>
-              )}
-
-              {selectedDrawing.approval_reason && (
-                <div className="p-2.5 rounded-lg bg-black/40 border border-slate-800/80 text-[11px] text-slate-200">
-                  <span className="text-slate-400 font-semibold block text-[10px] uppercase mb-0.5">Decision Reason / Remarks:</span>
-                  <p className="italic">"{selectedDrawing.approval_reason}"</p>
-                </div>
-              )}
-            </div>
-
-            {/* Dates Row with Quick Update Button */}
-            <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-800/80">
-                <span className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-amber-400" />
-                  Drawing Schedule & Timeline
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleOpenDateModal(selectedDrawing)}
-                  className="px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-[11px] font-semibold flex items-center gap-1 transition-all"
-                >
-                  <Edit3 className="w-3 h-3" />
-                  <span>Update Dates</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] pt-1">
-                <div>
-                  <span className="text-slate-500 flex items-center gap-1 mb-0.5">
-                    <Lock className="w-2.5 h-2.5 text-zinc-500" />
-                    Start Date:
-                  </span>
-                  <span className="font-mono text-slate-300">{formatDate(selectedDrawing.design_start_date)}</span>
-                  <span className="text-[9px] text-zinc-500 block">Permanent</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block mb-0.5">Target Date:</span>
-                  <span className="font-mono text-amber-400 font-bold">{formatDate(selectedDrawing.target_completion_date)}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block mb-0.5">Actual Date:</span>
-                  <span className="font-mono text-emerald-400 font-bold">{formatDate(selectedDrawing.actual_completion_date) || "In Progress"}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block mb-0.5 flex items-center gap-1">
-                    <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" />
-                    Approved:
-                  </span>
-                  {selectedDrawing.status === "Approved" ? (
-                    <span className="font-mono text-emerald-400 font-bold text-[10px] block">
-                      {formatDateTime(selectedDrawing.approved_at || selectedDrawing.actual_completion_date)}
-                    </span>
-                  ) : (
-                    <span className="text-zinc-500 italic text-[10px] block">Pending</span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Documents Vault */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                  <FolderOpen className="w-4 h-4 text-violet-400" />
-                  Attached Technical Vault Files ({(selectedDrawing.documents || []).length})
-                </h4>
-                <button
-                  type="button"
-                  onClick={() => handleOpenDocUpload()}
-                  className="text-xs text-violet-400 hover:text-violet-300 font-semibold flex items-center gap-1"
-                >
-                  <UploadCloud className="w-3.5 h-3.5" />
-                  Upload
-                </button>
-              </div>
-
-              {(selectedDrawing.documents || []).length === 0 ? (
-                <div className="p-6 rounded-xl bg-slate-950 border border-dashed border-slate-800 text-center text-xs text-slate-500">
-                  No blueprints uploaded yet.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {selectedDrawing.documents.map((doc) => (
-                    <div
-                      key={doc.id}
-                      className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-violet-950 text-violet-300 border border-violet-800">
-                            {doc.doc_type}
-                          </span>
-                          <span className="font-semibold text-slate-200 truncate">{doc.file_name}</span>
-                        </div>
-                        <span className="text-[10px] text-slate-500 block mt-0.5">
-                          {formatBytes(doc.file_size)} • {formatDate(doc.uploaded_at)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDocPreview(doc)}
-                          className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
-                          title="Preview Technical Document"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => promptDeleteDoc(doc)}
-                          className="p-1.5 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400"
-                          title="Delete Technical Document"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* ─── Status & Data Change Audit Trail (With elapsed durations) ─── */}
-            <div className="space-y-3 pt-2">
-              <div className="flex items-center justify-between pb-1 border-b border-slate-800">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                  <History className="w-4 h-4 text-violet-400" />
-                  Status & Data Change Audit Trail
-                </h4>
-                <span className="text-[10px] text-slate-500 font-mono">
-                  {(selectedDrawing.activity_logs || []).length} events
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                {(selectedDrawing.activity_logs || []).length === 0 ? (
-                  <div className="p-4 rounded-xl bg-slate-950/40 border border-slate-800 text-center text-xs text-slate-500">
-                    No change records logged yet.
-                  </div>
-                ) : (
-                  selectedDrawing.activity_logs?.map((log) => (
-                    <div
-                      key={log.id}
-                      className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-200 flex items-center gap-1.5">
-                          <Activity className="w-3.5 h-3.5 text-violet-400" />
-                          {log.description}
-                        </span>
-                        {log.duration_from_previous && (
-                          <span className="px-2 py-0.5 rounded-full bg-violet-950/60 border border-violet-800/40 text-violet-300 font-mono text-[10px] font-bold">
-                            ⏱️ {log.duration_from_previous}
-                          </span>
-                        )}
-                      </div>
-                      {log.reason && (
-                        <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-300 italic">
-                          <strong className="not-italic text-slate-400 font-semibold block text-[10px] uppercase mb-0.5">Reason / Remarks:</strong>
-                          "{log.reason}"
-                        </div>
-                      )}
-                      <div className="flex items-center justify-between text-[10px] text-slate-500 pt-0.5">
-                        <span>by {log.changed_by}</span>
-                        <span className="font-mono">{formatDateTime(log.created_at)}</span>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Revisions History */}
-            <div className="space-y-3 pt-2">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                  Revision Change History
-                </h4>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDetailsDrawerOpen(false);
-                    setNewRevisionModalOpen(true);
-                  }}
-                  className="text-xs text-violet-400 hover:text-violet-300 font-semibold flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3" />
-                  New Revision
-                </button>
-              </div>
-              <div className="space-y-2">
-                {(selectedDrawing.revisions || []).map((rev) => (
-                  <div
-                    key={rev.id}
-                    className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-violet-300">
-                        {rev.revision_number || "Rev A"}
-                      </span>
-                      <span className="text-[10px] text-slate-500 font-mono">
-                        {formatDate(rev.created_at || rev.uploaded_at)}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-400">
-                      {rev.comments || rev.notes || "Drafting verified"}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-      </Drawer>
-
-      {/* ─── Delete Drawing Confirmation Modal ────────────────────────────── */}
-      <Modal
+      <DeleteDrawingModal
         isOpen={deleteModalOpen}
         onClose={() => setDeleteModalOpen(false)}
-        title="Delete Drawing Record"
-        description="Are you sure you want to delete this engineering drawing? This action cannot be undone."
-      >
-        <div className="space-y-4">
-          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-3">
-            <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
-            <div>
-              <span className="font-bold block">Permanent Deletion Warning</span>
-              Drawing #{selectedDrawing?.drawing_number} ({selectedDrawing?.title}) and all linked revisions & documents will be removed.
-            </div>
-          </div>
+        selectedDrawing={selectedDrawing}
+        onConfirmDelete={handleDeleteSubmit}
+      />
 
-          <div className="flex justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => setDeleteModalOpen(false)}
-              className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold hover:bg-slate-700 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleDeleteSubmit}
-              className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-600/30 transition-all"
-            >
-              Confirm Delete
-            </button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* ─── Delete Vault Document Confirmation Modal ───────────────────────── */}
-      <Modal
+      <DeleteDocModal
         isOpen={deleteDocModalOpen}
         onClose={() => {
           setDeleteDocModalOpen(false);
           setDocToDelete(null);
         }}
-        title="Remove Document from Vault"
-        description="Are you sure you want to delete this technical drawing asset from the engineering vault?"
-      >
-        <div className="space-y-4">
-          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-3">
-            <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
-            <div>
-              <span className="font-bold block text-slate-100">
-                {docToDelete?.file_name}
-              </span>
-              <span className="text-[11px] text-slate-400">
-                Category: <strong className="text-violet-300">{docToDelete?.doc_type}</strong> • Revision: <strong className="text-emerald-300">{docToDelete?.revision || "Rev A"}</strong>
-              </span>
-              <p className="mt-1 text-[11px] text-rose-300/80">
-                This document will be permanently removed from Drawing #{selectedDrawing?.drawing_number}.
-              </p>
-            </div>
-          </div>
+        selectedDrawing={selectedDrawing}
+        docToDelete={docToDelete}
+        onConfirmDeleteDoc={handleConfirmDeleteDoc}
+      />
 
-          <div className="flex justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                setDeleteDocModalOpen(false);
-                setDocToDelete(null);
-              }}
-              className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold hover:bg-slate-700 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleConfirmDeleteDoc}
-              className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-600/30 transition-all"
-            >
-              Confirm Remove Document
-            </button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* ─── Document Upload Modal (Clean Category Buttons: ONLY Titles) ──── */}
-      <Modal
+      <UploadDocModal
         isOpen={uploadDocModalOpen}
         onClose={() => setUploadDocModalOpen(false)}
-        title="Upload Design & Engineering Document"
-        description="Select category and choose your technical CAD / PDF files."
-      >
-        <form onSubmit={handleDocUploadSubmit} className="space-y-4">
-          <div>
-            <label className="text-xs font-bold text-slate-300 block mb-2">
-              Document Category *
-            </label>
-            {/* Clean Category Selection: ONLY Title & Icon (No descriptions) */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {DOC_CATEGORIES.map((cat) => (
-                <button
-                  key={cat.type}
-                  type="button"
-                  onClick={() => setDocFormData({ ...docFormData, doc_type: cat.type })}
-                  className={`px-3 py-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-all font-semibold text-xs ${
-                    docFormData.doc_type === cat.type
-                      ? "bg-violet-600/25 border-violet-500 text-white shadow-[0_0_12px_rgba(139,92,246,0.25)] ring-1 ring-violet-500/50"
-                      : "bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-900 hover:text-white"
-                  }`}
-                >
-                  <cat.icon className="w-4 h-4 text-violet-400 shrink-0" />
-                  <span className="truncate">{cat.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+        docFormData={docFormData}
+        setDocFormData={setDocFormData}
+        docCategories={DOC_CATEGORIES}
+        fileInputRef={fileInputRef}
+        handleFilePicked={handleFilePicked}
+        handleDocUploadSubmit={handleDocUploadSubmit}
+      />
 
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1">
-              Select File to Upload
-            </label>
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="p-6 rounded-xl border-2 border-dashed border-slate-700 hover:border-violet-500 bg-slate-950/60 cursor-pointer text-center space-y-2 transition-all"
-            >
-              <UploadCloud className="w-8 h-8 mx-auto text-violet-400 animate-bounce" />
-              <div>
-                <span className="text-xs font-bold text-slate-200">
-                  {docFormData.file_name || "Click to browse or drag & drop CAD / PDF files"}
-                </span>
-                <p className="text-[10px] text-slate-400 mt-0.5">
-                  Supported formats: DWG, DXF, STEP, PDF, DOCX, XLSX up to 50MB
-                </p>
-              </div>
-            </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              onChange={handleFilePicked}
-              className="hidden"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                File / Document Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={docFormData.file_name}
-                onChange={(e) => setDocFormData({ ...docFormData, file_name: e.target.value })}
-                placeholder="e.g. DWG_SO42_Fabrication_Layout.pdf"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Revision Tag
-              </label>
-              <input
-                type="text"
-                value={docFormData.revision}
-                onChange={(e) => setDocFormData({ ...docFormData, revision: e.target.value })}
-                placeholder="e.g. Rev A"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-violet-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1">
-              Engineering Notes / Comments
-            </label>
-            <textarea
-              rows={2}
-              value={docFormData.notes}
-              onChange={(e) => setDocFormData({ ...docFormData, notes: e.target.value })}
-              placeholder="e.g. Client verified nozzle schedule. Cleared for fabrication."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-            />
-          </div>
-
-          <div className="pt-4 border-t border-slate-800 flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setUploadDocModalOpen(false)}
-              className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow-lg shadow-violet-600/30"
-            >
-              Upload Document
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* ─── Add New Revision Modal ───────────────────────────────────────── */}
-      <Modal
+      <NewRevisionModal
         isOpen={newRevisionModalOpen}
         onClose={() => setNewRevisionModalOpen(false)}
-        title={`Create New Revision for ${selectedDrawing?.drawing_number}`}
-        description="Increments the revision letter/number and preserves historical revisions in the change ledger."
-      >
-        <form onSubmit={handleCreateRevisionSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                New Revision Number *
-              </label>
-              <input
-                type="text"
-                required
-                value={revFormData.revision_number}
-                onChange={(e) => setRevFormData({ ...revFormData, revision_number: e.target.value })}
-                placeholder="e.g. Rev B"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-violet-500"
-              />
-            </div>
+        selectedDrawing={selectedDrawing}
+        revFormData={revFormData}
+        setRevFormData={setRevFormData}
+        handleCreateRevisionSubmit={handleCreateRevisionSubmit}
+      />
 
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Blueprint / CAD File Name
-              </label>
-              <input
-                type="text"
-                value={revFormData.file_name}
-                onChange={(e) => setRevFormData({ ...revFormData, file_name: e.target.value })}
-                placeholder="e.g. DWG_SO42_RevB_Draft.pdf"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1">
-              Revision Reason / Change Summary *
-            </label>
-            <textarea
-              rows={3}
-              required
-              value={revFormData.notes}
-              onChange={(e) => setRevFormData({ ...revFormData, notes: e.target.value })}
-              placeholder="e.g. Revised nozzle orientation by 45 degrees as per client markup on 08/10/2026."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-            />
-          </div>
-
-          <div className="pt-4 border-t border-slate-800 flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setNewRevisionModalOpen(false)}
-              className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow-lg shadow-violet-600/30"
-            >
-              Commit New Revision
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* ─── Sign-off Review Modal ────────────────────────────────────────── */}
-      <Modal
+      <DrawingApprovalModal
         isOpen={approvalModalOpen}
-        onClose={() => setApprovalModalOpen(false)}
-        title={`Engineering Review & Sign-Off: ${selectedDrawing?.drawing_number} (${selectedDrawing?.current_revision})`}
-        description="Approving clears the drawing for BOM locking, procurement allocation, and shopfloor fabrication."
-      >
-        <form onSubmit={handleReview} className="space-y-4">
-          {/* Reviewer & Timestamp info banner */}
-          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
-            <div>
-              <span className="text-slate-500 block text-[10px] uppercase font-bold">Reviewing Official</span>
-              <span className="font-semibold text-slate-200 flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-violet-400" />
-                {user?.full_name || "Alexander Wright (Executive Admin)"}
-              </span>
-            </div>
-            <div className="text-right">
-              <span className="text-slate-500 block text-[10px] uppercase font-bold">Decision Timestamp</span>
-              <span className="font-mono text-slate-300 text-[11px]">
-                {formatDateTime(new Date().toISOString())}
-              </span>
-            </div>
-          </div>
+        onClose={() => {
+          setApprovalModalOpen(false);
+          setApprovalError(null);
+        }}
+        selectedDrawing={selectedDrawing}
+        user={user}
+        reviewAction={reviewAction}
+        setReviewAction={setReviewAction}
+        approvalDateTime={approvalDateTime}
+        setApprovalDateTime={setApprovalDateTime}
+        reviewComments={reviewComments}
+        setReviewComments={setReviewComments}
+        approvalError={approvalError}
+        setApprovalError={setApprovalError}
+        isApproving={isApproving}
+        handleReview={handleReview}
+      />
 
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => setReviewAction("APPROVED")}
-              className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-all ${
-                reviewAction === "APPROVED"
-                  ? "bg-emerald-500/20 text-emerald-300 border-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.2)]"
-                  : "bg-slate-950 border-slate-800 text-slate-400"
-              }`}
-            >
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              Approve for Fabrication
-            </button>
-            <button
-              type="button"
-              onClick={() => setReviewAction("REVISION_REQUIRED")}
-              className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-all ${
-                reviewAction === "REVISION_REQUIRED"
-                  ? "bg-rose-500/20 text-rose-300 border-rose-500 shadow-[0_0_15px_rgba(244,63,94,0.2)]"
-                  : "bg-slate-950 border-slate-800 text-slate-400"
-              }`}
-            >
-              <XCircle className="w-4 h-4 text-rose-400" />
-              Revision Required / Reject
-            </button>
-          </div>
-
-          {/* Decision Date & Time Picker */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-violet-400" />
-                {reviewAction === "APPROVED" ? "Approval Date & Time *" : "Rejection Date & Time *"}
-              </label>
-              <span className="text-[10px] text-slate-500 font-normal">Defaults to current date & time</span>
-            </div>
-            <input
-              type="datetime-local"
-              required
-              value={approvalDateTime}
-              onChange={(e) => setApprovalDateTime(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-violet-500"
-            />
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-slate-300">
-                {reviewAction === "APPROVED"
-                  ? "Reason for Approval / Sign-Off Remarks *"
-                  : "Reason for Rejection / Changes Required *"}
-              </label>
-              <span className="text-[10px] text-amber-400 font-medium">Logged in Audit History</span>
-            </div>
-            <textarea
-              rows={3}
-              required
-              value={reviewComments}
-              onChange={(e) => setReviewComments(e.target.value)}
-              placeholder={
-                reviewAction === "APPROVED"
-                  ? "e.g. Dimensions and nozzle orientations verified against client data sheet. Cleared for fabrication."
-                  : "e.g. Nozzle N2 orientation overlaps with lifting trunnion. Revise drawing by 45 degrees."
-              }
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-violet-500"
-            />
-          </div>
-
-          <div className="pt-4 border-t border-slate-800 flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setApprovalModalOpen(false)}
-              className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className={`px-5 py-2 rounded-xl font-bold text-xs shadow-lg ${
-                reviewAction === "APPROVED"
-                  ? "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30"
-                  : "bg-rose-600 hover:bg-rose-500 text-white shadow-rose-600/30"
-              }`}
-            >
-              {reviewAction === "APPROVED" ? "Approve & Sign-Off" : "Reject & Require Revision"}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* ─── CAD / Blueprint Document In-App Preview Modal ──────────────── */}
-      <Modal
+      <PreviewDocModal
         isOpen={previewDocModalOpen}
         onClose={() => setPreviewDocModalOpen(false)}
-        maxWidth="5xl"
-        title={selectedDocForPreview?.file_name || "Technical Blueprint Preview"}
-        description={`${selectedDocForPreview?.doc_type || "Drawing Asset"} • ${formatBytes(selectedDocForPreview?.file_size)} • ${selectedDocForPreview?.revision || "Rev A"}`}
-      >
-        <div className="space-y-4">
-          {/* If the document has an uploaded PDF/CAD file_url, render in high-res frame */}
-          {selectedDocForPreview?.file_url ? (
-            <div className="w-full h-[620px] rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 shadow-2xl relative">
-              <object
-                data={selectedDocForPreview.file_url}
-                type="application/pdf"
-                className="w-full h-full"
-              >
-                <iframe
-                  src={`${selectedDocForPreview.file_url}#toolbar=1`}
-                  className="w-full h-full border-none"
-                  title={selectedDocForPreview.file_name}
-                />
-              </object>
-            </div>
-          ) : (
-            /* High-Fidelity Interactive Vector CAD Blueprint Schematic Viewport */
-            <div className="relative rounded-2xl bg-[#09090b] border border-slate-800 overflow-hidden shadow-2xl">
-              {/* CAD Schematic Grid & Vector Graphics Viewport */}
-              <div className="w-full h-[520px] overflow-auto flex items-center justify-center p-2 bg-[#09090b]">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 1200 800"
-                  className="w-full h-auto max-h-[500px] select-none rounded-lg"
-                  style={{ background: "#09090b", fontFamily: "monospace" }}
-                >
-                  <defs>
-                    <pattern id="cad_grid" width="20" height="20" patternUnits="userSpaceOnUse">
-                      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1e1b4b" strokeWidth="0.8" opacity="0.5"/>
-                    </pattern>
-                  </defs>
-                  <rect width="100%" height="100%" fill="#09090b"/>
-                  <rect width="100%" height="100%" fill="url(#cad_grid)" />
-                  
-                  {/* Outer Border & Margin */}
-                  <rect x="20" y="20" width="1160" height="760" fill="none" stroke="#8b5cf6" strokeWidth="2"/>
-                  <rect x="25" y="25" width="1150" height="750" fill="none" stroke="#3b82f6" strokeWidth="0.8" opacity="0.6"/>
+        selectedDocForPreview={selectedDocForPreview}
+        selectedDrawing={selectedDrawing}
+      />
 
-                  {/* Title Block */}
-                  <rect x="750" y="620" width="425" height="155" fill="#121215" stroke="#8b5cf6" strokeWidth="1.5"/>
-                  <line x1="750" y1="660" x2="1175" y2="660" stroke="#27272a" strokeWidth="1"/>
-                  <line x1="750" y1="710" x2="1175" y2="710" stroke="#27272a" strokeWidth="1"/>
-                  <line x1="950" y1="620" x2="950" y2="775" stroke="#27272a" strokeWidth="1"/>
-
-                  <text x="760" y="645" fill="#a1a1aa" fontSize="11" fontWeight="bold">FORGECRAFT ENGINEERING CAD VAULT</text>
-                  <text x="960" y="645" fill="#8b5cf6" fontSize="13" fontWeight="bold">{selectedDrawing?.drawing_number || "DWG-REF"}</text>
-
-                  <text x="760" y="680" fill="#71717a" fontSize="9">CLIENT / CUSTOMER:</text>
-                  <text x="760" y="698" fill="#f4f4f5" fontSize="11" fontWeight="bold">{selectedDrawing?.customer_name || "Apex Engineering Ltd"}</text>
-
-                  <text x="960" y="680" fill="#71717a" fontSize="9">REVISION / STATUS:</text>
-                  <text x="960" y="698" fill="#10b981" fontSize="12" fontWeight="bold">{selectedDocForPreview?.revision || selectedDrawing?.current_revision || "Rev A"} [CERTIFIED]</text>
-
-                  <text x="760" y="730" fill="#71717a" fontSize="9">DOCUMENT TITLE:</text>
-                  <text x="760" y="748" fill="#f4f4f5" fontSize="11" fontWeight="bold">{selectedDocForPreview?.file_name}</text>
-
-                  <text x="960" y="730" fill="#71717a" fontSize="9">ENGINEER / DATE:</text>
-                  <text x="960" y="748" fill="#fbbf24" fontSize="10">{selectedDrawing?.assigned_to || "Marcus Vance"} • {new Date().toISOString().split("T")[0]}</text>
-
-                  {/* Technical Orthographic Schematic */}
-                  <g stroke="#38bdf8" strokeWidth="1.8" fill="none">
-                    <rect x="120" y="220" width="460" height="200" rx="8" stroke="#38bdf8" strokeWidth="2"/>
-                    <path d="M 120 220 C 60 220, 60 420, 120 420" stroke="#38bdf8" strokeWidth="2" fill="#0284c715"/>
-                    <path d="M 580 220 C 640 220, 640 420, 580 420" stroke="#38bdf8" strokeWidth="2" fill="#0284c715"/>
-                    <line x1="40" y1="320" x2="660" y2="320" stroke="#f43f5e" strokeDasharray="10,4,2,4" strokeWidth="1.2"/>
-                    
-                    {/* Nozzles */}
-                    <rect x="220" y="160" width="45" height="60" stroke="#a855f7" strokeWidth="1.5" fill="#581c8720"/>
-                    <rect x="210" y="150" width="65" height="10" stroke="#a855f7" strokeWidth="1.5"/>
-                    <text x="215" y="140" fill="#c084fc" fontSize="10" stroke="none">N1 (INLET Ø150)</text>
-
-                    <rect x="420" y="160" width="45" height="60" stroke="#a855f7" strokeWidth="1.5" fill="#581c8720"/>
-                    <rect x="410" y="150" width="65" height="10" stroke="#a855f7" strokeWidth="1.5"/>
-                    <text x="415" y="140" fill="#c084fc" fontSize="10" stroke="none">N2 (OUTLET Ø150)</text>
-
-                    <rect x="330" y="420" width="35" height="50" stroke="#a855f7" strokeWidth="1.5" fill="#581c8720"/>
-                    <rect x="320" y="470" width="55" height="10" stroke="#a855f7" strokeWidth="1.5"/>
-                    <text x="310" y="500" fill="#c084fc" fontSize="10" stroke="none">N3 (DRAIN Ø50)</text>
-                  </g>
-
-                  {/* Dimension Lines */}
-                  <g stroke="#fbbf24" strokeWidth="1" fill="#fbbf24">
-                    <line x1="120" y1="560" x2="580" y2="560"/>
-                    <polyline points="130,556 120,560 130,564"/>
-                    <polyline points="570,556 580,560 570,564"/>
-                    <text x="310" y="580" fill="#fbbf24" fontSize="12" fontWeight="bold" stroke="none">L = 4,200 mm (SHELL LENGTH)</text>
-                  </g>
-
-                  {/* Section View */}
-                  <g stroke="#38bdf8" strokeWidth="1.5" fill="none">
-                    <circle cx="950" cy="320" r="130" stroke="#38bdf8" strokeWidth="2" fill="#0284c710"/>
-                    <circle cx="950" cy="320" r="100" stroke="#8b5cf6" strokeWidth="1.2" strokeDasharray="6,3"/>
-                    <line x1="820" y1="320" x2="1080" y2="320" stroke="#f43f5e" strokeDasharray="8,4,2,4" strokeWidth="1"/>
-                    <line x1="950" y1="190" x2="950" y2="450" stroke="#f43f5e" strokeDasharray="8,4,2,4" strokeWidth="1"/>
-                    <text x="890" y="475" fill="#a1a1aa" fontSize="11" stroke="none">SECTION A-A (CROSS PROFILE)</text>
-                  </g>
-
-                  <text x="50" y="60" fill="#a855f7" fontSize="13" fontWeight="bold">ENGINEERING SPECIFICATIONS & NOTES:</text>
-                  <text x="50" y="85" fill="#e4e4e7" fontSize="10">1. DESIGN CODE: ASME BOILER & PRESSURE VESSEL CODE SEC VIII DIV 1</text>
-                  <text x="50" y="105" fill="#e4e4e7" fontSize="10">2. MATERIAL OF CONSTRUCTION: SHELL - SA516 GR 70, TUBES - SA249 TP304L</text>
-                  <text x="50" y="125" fill="#e4e4e7" fontSize="10">3. DESIGN PRESSURE: 24.5 BAR(G) @ 250°C • RADIOGRAPHY: 100% RT</text>
-                </svg>
-              </div>
-            </div>
-          )}
-
-          {/* Action Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800">
-            <span className="text-[11px] text-slate-500 font-mono">
-              Size: {formatBytes(selectedDocForPreview?.file_size)}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setPreviewDocModalOpen(false)}
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
-              >
-                Close Preview
-              </button>
-              <button
-                type="button"
-                onClick={() => openDocumentInNewTab(selectedDocForPreview, selectedDrawing)}
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 border border-slate-700"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-blue-400" />
-                <span>Open in New Tab</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => downloadTechnicalDocument(selectedDocForPreview, selectedDrawing)}
-                className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-violet-600/30"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download CAD / PDF</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </Modal>
-
-      {/* ─── Floating 3-Dots Action Popover Menu ────────────────────────── */}
-      {actionMenu && (
-        <>
-          <div
-            className="fixed inset-0 z-40 bg-transparent"
-            onClick={() => setActionMenu(null)}
-          />
-          <div
-            style={{
-              position: "fixed",
-              top: Math.min(actionMenu.y + 4, typeof window !== "undefined" ? window.innerHeight - 340 : 300),
-              left: Math.max(16, actionMenu.x - 220),
-              zIndex: 50,
-            }}
-            className="w-56 rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-zinc-800 shadow-[0_10px_40px_rgba(0,0,0,0.8)] p-1.5 text-xs text-zinc-200 animate-in fade-in zoom-in-95 duration-150 space-y-0.5"
-          >
-            <div className="px-3 py-2 border-b border-zinc-800/80 mb-1">
-              <p className="font-mono font-bold text-violet-400 truncate text-[11px]">
-                {actionMenu.drawing.drawing_number}
-              </p>
-              <p className="text-[10px] text-zinc-400 truncate">
-                {actionMenu.drawing.title}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedDrawing(actionMenu.drawing);
-                setDetailsDrawerOpen(true);
-                setActionMenu(null);
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-violet-950/40 hover:text-violet-200 transition-colors text-left"
-            >
-              <Eye className="w-4 h-4 text-violet-400" />
-              <span>View Details</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                handleOpenDateModal(actionMenu.drawing);
-                setActionMenu(null);
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-amber-950/40 hover:text-amber-200 transition-colors text-left"
-            >
-              <Calendar className="w-4 h-4 text-amber-400" />
-              <span>Update Dates & Schedule</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                handleOpenEdit(actionMenu.drawing);
-                setActionMenu(null);
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-zinc-800 hover:text-zinc-100 transition-colors text-left"
-            >
-              <Edit3 className="w-4 h-4 text-sky-400" />
-              <span>Edit Drawing Details</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedDrawing(actionMenu.drawing);
-                handleOpenDocUpload();
-                setActionMenu(null);
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-emerald-950/40 hover:text-emerald-200 transition-colors text-left"
-            >
-              <UploadCloud className="w-4 h-4 text-emerald-400" />
-              <span>Upload Document</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedDrawing(actionMenu.drawing);
-                setLogsModalOpen(true);
-                setActionMenu(null);
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-blue-950/40 hover:text-blue-200 transition-colors text-left"
-            >
-              <History className="w-4 h-4 text-blue-400" />
-              <span>Audit & Change Logs</span>
-            </button>
-
-            {(actionMenu.drawing.status === "Pending" || actionMenu.drawing.status === "Under Preparation") && (
-              <button
-                type="button"
-                onClick={() => {
-                  handleQuickStatusChange(actionMenu.drawing.id, "Submitted for Approval");
-                  setActionMenu(null);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-amber-950/40 hover:text-amber-200 transition-colors text-left font-medium"
-              >
-                <Send className="w-4 h-4 text-amber-400" />
-                <span>Submit for Approval</span>
-              </button>
-            )}
-
-            {actionMenu.drawing.status === "Revision Required" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedDrawing(actionMenu.drawing);
-                  setNewRevisionModalOpen(true);
-                  setActionMenu(null);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-rose-950/40 hover:text-rose-200 transition-colors text-left font-medium text-rose-300"
-              >
-                <RefreshCw className="w-4 h-4 text-rose-400" />
-                <span>Create New Revision</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedDrawing(actionMenu.drawing);
-                setReviewAction("APPROVED");
-                const now = new Date();
-                const localISO = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-                setApprovalDateTime(localISO);
-                setReviewComments("");
-                setApprovalModalOpen(true);
-                setActionMenu(null);
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-emerald-950/40 hover:text-emerald-200 transition-colors text-left"
-            >
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              <span>Review / Sign-Off</span>
-            </button>
-
-            <div className="pt-1 mt-1 border-t border-zinc-800/80">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedDrawing(actionMenu.drawing);
-                  setDeleteModalOpen(true);
-                  setActionMenu(null);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-rose-950/50 text-rose-400 hover:text-rose-300 transition-colors text-left"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Delete Record</span>
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* ─── Update Dates & Schedule Modal ───────────────────────────────── */}
-      <Modal
+      <DateScheduleModal
         isOpen={dateModalOpen}
         onClose={() => setDateModalOpen(false)}
-        maxWidth="lg"
-        title={`Update Schedule: ${selectedDrawing?.drawing_number || ""}`}
-        description="Target completion and actual completion dates can be rescheduled. Start date is permanently fixed on creation."
-      >
-        <form onSubmit={handleUpdateDatesSubmit} className="space-y-4">
-          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
-            <div>
-              <span className="text-slate-500 block text-[10px] uppercase font-bold">Drawing Scope</span>
-              <span className="font-bold text-slate-200">{selectedDrawing?.title}</span>
-            </div>
-            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-violet-950 text-violet-300 border border-violet-800/40">
-              {selectedDrawing?.current_revision || "Rev A"}
-            </span>
-          </div>
+        selectedDrawing={selectedDrawing}
+        dateTargetValue={dateTargetValue}
+        setDateTargetValue={setDateTargetValue}
+        dateActualValue={dateActualValue}
+        setDateActualValue={setDateActualValue}
+        dateChangeReason={dateChangeReason}
+        setDateChangeReason={setDateChangeReason}
+        handleUpdateDatesSubmit={handleUpdateDatesSubmit}
+      />
 
-          {/* Start Date - Permanently Fixed */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-amber-400" />
-                <span>Start Date (Permanent & Fixed)</span>
-              </label>
-              <span className="text-[10px] text-amber-400 font-medium">Locked (Cannot be changed)</span>
-            </div>
-            <input
-              type="text"
-              disabled
-              readOnly
-              value={formatDate(selectedDrawing?.design_start_date)}
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-400 font-mono opacity-80 cursor-not-allowed"
-            />
-            <p className="text-[10px] text-slate-500 mt-1">
-              The initial start date is fixed at creation and cannot be edited.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* Target Completion Date */}
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Target Completion Date *
-              </label>
-              <input
-                type="date"
-                required
-                value={dateTargetValue}
-                onChange={(e) => setDateTargetValue(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-
-            {/* Actual Completion Date */}
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Actual Completion Date
-              </label>
-              <input
-                type="date"
-                value={dateActualValue}
-                onChange={(e) => setDateActualValue(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              />
-            </div>
-          </div>
-
-          {/* Mandatory Reason for Date Change */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-slate-300">
-                Reason for Schedule / Date Change *
-              </label>
-              <span className="text-[10px] text-rose-400 font-medium">Required for Audit Trail</span>
-            </div>
-            <textarea
-              rows={3}
-              required
-              value={dateChangeReason}
-              onChange={(e) => setDateChangeReason(e.target.value)}
-              placeholder="Explain why target / actual dates are being changed (e.g. Client requested design modification, nozzle recalculation needed, fabrication schedule revised)..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-violet-500"
-            />
-            <p className="text-[10px] text-slate-500 mt-1">
-              This reason will be permanently recorded in the Audit Logs under your name with the current timestamp.
-            </p>
-          </div>
-
-          <div className="pt-4 border-t border-slate-800 flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setDateModalOpen(false)}
-              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow-lg shadow-violet-600/30"
-            >
-              Update Dates & Save Log
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* ─── Dedicated Audit & Change Logs Modal ───────────────────────────── */}
-      <Modal
+      <DrawingLogsModal
         isOpen={logsModalOpen}
         onClose={() => setLogsModalOpen(false)}
-        maxWidth="3xl"
-        title={`Audit & Change Logs: ${selectedDrawing?.drawing_number || ""}`}
-        description={`${selectedDrawing?.title || ""} • ${selectedDrawing?.current_revision || "Rev A"} • Complete timeline of all modifications, approvals, rejections and schedule date changes`}
-      >
-        <div className="space-y-4">
-          {/* Quick Header Summary */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs">
-            <div>
-              <span className="text-slate-500 block text-[10px] uppercase font-bold">Status</span>
-              <span className="font-bold text-violet-400">{selectedDrawing?.status}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[10px] uppercase font-bold">Start Date (Fixed)</span>
-              <span className="font-mono text-slate-300 flex items-center gap-1">
-                <Lock className="w-3 h-3 text-slate-500" />
-                {formatDate(selectedDrawing?.design_start_date)}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[10px] uppercase font-bold">Target Date</span>
-              <span className="font-mono text-amber-400 font-semibold">
-                {formatDate(selectedDrawing?.target_completion_date)}
-              </span>
-            </div>
-          </div>
+        selectedDrawing={selectedDrawing}
+      />
 
-          {/* Timeline of Logs */}
-          <div className="max-h-[500px] overflow-y-auto pr-1 space-y-3 custom-scrollbar">
-            {(selectedDrawing?.activity_logs || []).length === 0 ? (
-              <div className="p-8 text-center rounded-xl bg-slate-950/60 border border-slate-800 text-slate-500 text-xs">
-                No activity logs recorded yet.
-              </div>
-            ) : (
-              selectedDrawing?.activity_logs?.map((log) => {
-                const isSignOff = log.action_type === "SIGN_OFF";
-                const isDateChange = log.action_type === "DATE_CHANGED";
-                const isDoc = log.action_type === "DOC_UPLOAD";
-                const isApproved = isSignOff && (log.description.toLowerCase().includes("approved") || log.new_value === "Approved");
-                const isRejected = isSignOff && (log.description.toLowerCase().includes("reject") || log.description.toLowerCase().includes("revision") || log.new_value === "Revision Required");
+      <ActionMenuPopover
+        actionMenu={actionMenu}
+        onClose={() => setActionMenu(null)}
+        onViewDetails={(dwg) => {
+          setSelectedDrawing(dwg);
+          setDetailsDrawerOpen(true);
+        }}
+        onUpdateDates={(dwg) => handleOpenDateModal(dwg)}
+        onEdit={(dwg) => handleOpenEdit(dwg)}
+        onUploadDoc={(dwg) => {
+          setSelectedDrawing(dwg);
+          handleOpenDocUpload();
+        }}
+        onViewLogs={(dwg) => {
+          setSelectedDrawing(dwg);
+          setLogsModalOpen(true);
+        }}
+        onSubmitForApproval={(dwg) => handleQuickStatusChange(dwg.id, "Submitted for Approval")}
+        onCreateNewRevision={(dwg) => {
+          setSelectedDrawing(dwg);
+          setNewRevisionModalOpen(true);
+        }}
+        onReviewSignOff={(dwg) => {
+          setSelectedDrawing(dwg);
+          setReviewAction("APPROVED");
+          const localISO = nowISTInputDateTime();
+          setApprovalDateTime(localISO);
+          setReviewComments("");
+          setApprovalModalOpen(true);
+        }}
+        onDelete={(dwg) => {
+          setSelectedDrawing(dwg);
+          setDeleteModalOpen(true);
+        }}
+      />
 
-                return (
-                  <div
-                    key={log.id}
-                    className={`p-4 rounded-xl border text-xs space-y-2 transition-all ${
-                      isApproved
-                        ? "bg-emerald-950/20 border-emerald-500/40"
-                        : isRejected
-                        ? "bg-rose-950/20 border-rose-500/40"
-                        : isDateChange
-                        ? "bg-amber-950/20 border-amber-500/40"
-                        : isDoc
-                        ? "bg-violet-950/20 border-violet-500/40"
-                        : "bg-slate-950 border-slate-800"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        {isApproved ? (
-                          <span className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                            <CheckCircle2 className="w-4 h-4" />
-                          </span>
-                        ) : isRejected ? (
-                          <span className="p-1.5 rounded-lg bg-rose-500/20 text-rose-400 border border-rose-500/30">
-                            <XCircle className="w-4 h-4" />
-                          </span>
-                        ) : isDateChange ? (
-                          <span className="p-1.5 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                            <Calendar className="w-4 h-4" />
-                          </span>
-                        ) : isDoc ? (
-                          <span className="p-1.5 rounded-lg bg-violet-500/20 text-violet-400 border border-violet-500/30">
-                            <UploadCloud className="w-4 h-4" />
-                          </span>
-                        ) : (
-                          <span className="p-1.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">
-                            <Activity className="w-4 h-4" />
-                          </span>
-                        )}
-                        <div>
-                          <span className="font-bold text-slate-100 block">
-                            {log.description}
-                          </span>
-                          <span className="text-[11px] text-slate-400">
-                            Logged by <strong className="text-slate-200">{log.changed_by}</strong>
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <span className="font-mono text-[11px] text-slate-400 block">
-                          {formatDateTime(log.created_at)}
-                        </span>
-                        {log.duration_from_previous && (
-                          <span className="text-[10px] text-violet-400 font-mono">
-                            ⏱️ {log.duration_from_previous}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Prominent Reason / Comments box */}
-                    {log.reason && (
-                      <div className={`mt-2 p-2.5 rounded-lg border text-xs leading-relaxed ${
-                        isApproved
-                          ? "bg-emerald-950/40 border-emerald-500/30 text-emerald-200"
-                          : isRejected
-                          ? "bg-rose-950/40 border-rose-500/30 text-rose-200"
-                          : isDateChange
-                          ? "bg-amber-950/40 border-amber-500/30 text-amber-200"
-                          : "bg-slate-900 border-slate-800 text-slate-300"
-                      }`}>
-                        <div className="font-bold text-[10px] uppercase tracking-wider opacity-80 mb-0.5">
-                          {isApproved
-                            ? "✓ Approval Reason & Comments:"
-                            : isRejected
-                            ? "⚠ Rejection Reason & Required Changes:"
-                            : isDateChange
-                            ? "📅 Reason for Schedule Change:"
-                            : "Remarks / Reason:"}
-                        </div>
-                        <p className="italic">"{log.reason}"</p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          <div className="pt-3 border-t border-slate-800 flex justify-end">
-            <button
-              type="button"
-              onClick={() => setLogsModalOpen(false)}
-              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
-            >
-              Close Logs
-            </button>
-          </div>
-        </div>
-      </Modal>
     </div>
   );
 }

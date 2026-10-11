@@ -20,8 +20,13 @@ from app.modules.inventory.schemas import (
     MaterialReservationResponse,
     StockLedgerResponse,
     StockSummaryResponse,
+    StoreCheckResponse,
+    StoreCheckItemResponse,
+    StoreCheckItemUpdate,
+    StoreCheckUpdate,
 )
-from app.modules.inventory.service import InventoryService
+from app.modules.purchase.schemas import PRResponse
+from app.modules.inventory.service import InventoryService, StoreCheckService
 
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
 
@@ -149,3 +154,200 @@ async def create_reservation(
         data=MaterialReservationResponse.model_validate(reservation),
         message="Stock reserved successfully",
     )
+
+
+@router.get("/reservations", response_model=ApiListResponse[MaterialReservationResponse])
+async def list_reservations(
+    sales_order_id: Optional[str] = Query(default=None),
+    material_id: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.INVENTORY_VIEW)),
+):
+    service = InventoryService(db)
+    items, total = await service.list_reservations(sales_order_id, material_id, status, page, page_size)
+    total_pages = (total + page_size - 1) // page_size if page_size else 1
+    return ApiListResponse(
+        data=[MaterialReservationResponse.model_validate(r) for r in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )
+
+
+@router.delete("/reservations/{reservation_id}", response_model=ApiResponse[MaterialReservationResponse])
+async def cancel_reservation(
+    reservation_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.INVENTORY_RESERVE)),
+):
+    service = InventoryService(db)
+    res = await service.cancel_reservation(reservation_id, user_id=current_user.id)
+    return ApiResponse(data=MaterialReservationResponse.model_validate(res), message="Reservation cancelled and unreserved in ledger")
+
+
+def _format_store_check_response(result) -> StoreCheckResponse:
+    items = [
+        StoreCheckItemResponse(
+            id=item.id,
+            store_check_id=item.store_check_id,
+            bom_item_id=item.bom_item_id,
+            material_id=item.material_id,
+            material_code=item.material.code if item.material else None,
+            material_name=item.material.name if item.material else None,
+            required_quantity=item.required_quantity,
+            available_stock=item.available_stock,
+            reserved_stock=item.reserved_stock,
+            free_stock=item.free_stock,
+            shortage_quantity=item.shortage_quantity,
+            availability_status=item.availability_status,
+            reservation_id=item.reservation_id,
+            purchase_requirement_item_id=item.purchase_requirement_item_id,
+            remarks=item.remarks,
+        )
+        for item in (result.items or [])
+    ]
+    return StoreCheckResponse(
+        id=result.id,
+        bom_header_id=result.bom_header_id,
+        sales_order_id=result.sales_order_id,
+        status=result.status,
+        checked_by=result.checked_by,
+        checked_at=result.checked_at,
+        completed_by=result.completed_by,
+        completed_at=result.completed_at,
+        remarks=result.remarks,
+        items=items,
+        created_at=result.created_at,
+        updated_at=result.updated_at,
+    )
+
+
+@router.post("/store-check/{bom_id}", response_model=ApiResponse[StoreCheckResponse])
+async def run_store_check(
+    bom_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.INVENTORY_STORE_CHECK)),
+):
+    service = StoreCheckService(db)
+    result = await service.run_store_check(bom_id, user_id=current_user.id)
+    return ApiResponse(data=_format_store_check_response(result), message="Store check completed")
+
+
+@router.get("/store-check/{store_check_id}", response_model=ApiResponse[StoreCheckResponse])
+async def get_store_check(
+    store_check_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.INVENTORY_VIEW)),
+):
+    service = StoreCheckService(db)
+    result = await service._get_store_check(store_check_id)
+    return ApiResponse(data=_format_store_check_response(result), message="Store check retrieved")
+
+
+@router.get("/store-check/bom/{bom_id}", response_model=ApiResponse[Optional[StoreCheckResponse]])
+async def get_store_check_by_bom(
+    bom_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.INVENTORY_VIEW)),
+):
+    service = StoreCheckService(db)
+    result = await service.get_store_check_by_bom(bom_id)
+    data = _format_store_check_response(result) if result else None
+    return ApiResponse(data=data, message="Store check retrieved" if result else "No store check found")
+
+
+@router.get("/store-check/order/{sales_order_id}", response_model=ApiResponse[Optional[StoreCheckResponse]])
+async def get_store_check_by_order(
+    sales_order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.INVENTORY_VIEW)),
+):
+    service = StoreCheckService(db)
+    result = await service.get_store_check_by_order(sales_order_id)
+    data = _format_store_check_response(result) if result else None
+    return ApiResponse(data=data, message="Store check retrieved" if result else "No store check found")
+
+
+@router.post("/store-check/{store_check_id}/reserve", response_model=ApiResponse[StoreCheckResponse])
+async def reserve_materials(
+    store_check_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.INVENTORY_RESERVE)),
+):
+    service = StoreCheckService(db)
+    result = await service.reserve_available_items(store_check_id, user_id=current_user.id)
+    return ApiResponse(data=_format_store_check_response(result), message="Materials reserved")
+
+
+@router.post("/store-check/{store_check_id}/create-pr", response_model=ApiResponse[list[PRResponse]])
+async def create_purchase_requirements(
+    store_check_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.PURCHASE_CREATE_PR)),
+):
+    service = StoreCheckService(db)
+    result = await service.create_purchase_requirements(store_check_id, user_id=current_user.id)
+    return ApiResponse(data=[PRResponse.model_validate(r) for r in result], message="Purchase requirements created")
+
+
+@router.post("/store-check/{store_check_id}/complete", response_model=ApiResponse[StoreCheckResponse])
+async def complete_store_check(
+    store_check_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.INVENTORY_STORE_CHECK)),
+):
+    service = StoreCheckService(db)
+    result = await service.complete_store_check(store_check_id, user_id=current_user.id)
+    return ApiResponse(data=_format_store_check_response(result), message="Store check completed")
+
+
+@router.put("/store-check/{store_check_id}/items/{item_id}", response_model=ApiResponse[StoreCheckItemResponse])
+async def update_store_check_item(
+    store_check_id: str,
+    item_id: str,
+    data: StoreCheckItemUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.INVENTORY_STORE_CHECK)),
+):
+    service = StoreCheckService(db)
+    item = await service.update_store_check_item(
+        store_check_id=store_check_id,
+        item_id=item_id,
+        remarks=data.remarks,
+        availability_status=data.availability_status,
+        user_id=current_user.id,
+    )
+    res = StoreCheckItemResponse(
+        id=item.id,
+        store_check_id=item.store_check_id,
+        bom_item_id=item.bom_item_id,
+        material_id=item.material_id,
+        material_code=item.material.code if item.material else None,
+        material_name=item.material.name if item.material else None,
+        required_quantity=item.required_quantity,
+        available_stock=item.available_stock,
+        reserved_stock=item.reserved_stock,
+        free_stock=item.free_stock,
+        shortage_quantity=item.shortage_quantity,
+        availability_status=item.availability_status,
+        reservation_id=item.reservation_id,
+        purchase_requirement_item_id=item.purchase_requirement_item_id,
+        remarks=item.remarks,
+    )
+    return ApiResponse(data=res, message="Store check item updated")
+
+
+@router.delete("/store-check/{store_check_id}", response_model=ApiResponse[StoreCheckResponse])
+async def cancel_store_check(
+    store_check_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.INVENTORY_STORE_CHECK)),
+):
+    service = StoreCheckService(db)
+    result = await service.cancel_store_check(store_check_id, user_id=current_user.id)
+    return ApiResponse(data=_format_store_check_response(result), message="Store check cancelled")
+

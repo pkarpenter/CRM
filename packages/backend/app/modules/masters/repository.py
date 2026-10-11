@@ -213,3 +213,47 @@ class MasterRepository:
         self.db.add(stage)
         await self.db.flush()
         return stage
+
+    # Dropdowns for BOM / Masters
+    async def get_distinct_grades(self) -> list[str]:
+        query = (
+            select(Material.grade)
+            .where(Material.is_deleted.is_(False), Material.grade.isnot(None), Material.grade != "")
+            .distinct()
+            .order_by(Material.grade.asc())
+        )
+        result = await self.db.execute(query)
+        db_grades = [r[0] for r in result.all() if r[0]]
+        defaults = [
+            "SA516 Gr 70", "SS304", "SS304L", "SS316", "SS316L",
+            "ASTM A105", "IS 2062 Gr B", "Ti-6Al-4V Gr 5", "Hastelloy C-276", "Inconel 625",
+        ]
+        combined = sorted(list(set(db_grades + defaults)))
+        return combined
+
+    async def get_distinct_sizes(self) -> list[str]:
+        query = (
+            select(Material.size)
+            .where(Material.is_deleted.is_(False), Material.size.isnot(None), Material.size != "")
+            .distinct()
+            .order_by(Material.size.asc())
+        )
+        result = await self.db.execute(query)
+        db_sizes = [r[0] for r in result.all() if r[0]]
+        defaults = [
+            "12mm Thk", "16mm Thk", "20mm Thk", "25mm Thk", "32mm Thk",
+            "40mm Thk", "50mm Thk", "12-inch 150#", "6-inch 300#", "4.0mm", "50mm NB Sch 40",
+        ]
+        combined = sorted(list(set(db_sizes + defaults)))
+        return combined
+
+    async def list_materials_dropdown(self) -> list[Material]:
+        query = (
+            select(Material)
+            .options(selectinload(Material.unit))
+            .where(Material.is_deleted.is_(False), Material.is_active.is_(True))
+            .order_by(Material.name.asc())
+        )
+        result = await self.db.execute(query)
+        return list(result.scalars().all())
+

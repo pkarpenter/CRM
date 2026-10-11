@@ -135,3 +135,21 @@ class DrawingResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class DrawingRevisionCycleResponse(BaseModel):
+
+    id: str
+    drawing_id: str
+    revision_number: str
+    cycle_number: int
+    start_time: datetime
+    review_time: datetime
+    duration_hours: float
+    action: str
+    comments: Optional[str] = None
+    reviewer_id: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+

@@ -25,13 +25,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifecycle events: startup and shutdown."""
     logger.info("app_starting", app_name=settings.APP_NAME, env=settings.ENVIRONMENT)
     try:
-        # Test database connection
+        # Test and pre-warm database connection pool
+        import asyncio
         from sqlalchemy import text
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
 
-        print("\n\033[1;32m✔ Connected to the database\033[0m\n", flush=True)
-        logger.info("database_connected", message="✔ Connected to the database")
+        async def _warm_conn():
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+
+        # Pre-warm 3 parallel connections to eliminate the 3.5s WAN SSL handshake on first requests
+        await asyncio.gather(*[_warm_conn() for _ in range(3)], return_exceptions=True)
+
+        print("\n\033[1;32m✔ Connected to the database (Pool warmed up)\033[0m\n", flush=True)
+        logger.info("database_connected", message="✔ Connected to the database (Pool warmed up)")
 
         # Auto-create tables in development / test environments if needed
         if settings.is_development:

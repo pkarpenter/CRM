@@ -52,8 +52,9 @@ class SalesOrderCreate(SalesOrderBase):
     customer_name: Optional[str] = None
     customer_contact: Optional[str] = None
     order_number: Optional[str] = None
-    status: Optional[str] = "CONFIRMED"
+    status: Optional[str] = "DRAFT"
     items: list[SalesOrderItemCreate] = []
+
 
 
 class SalesOrderUpdate(BaseModel):

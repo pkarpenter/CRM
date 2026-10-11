@@ -12,6 +12,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
+import { formatDate } from "@/lib/utils";
 import { MOCK_CUSTOMERS } from "@/lib/mockData";
 import { Customer } from "@/types";
 
@@ -145,7 +146,7 @@ export default function CustomersPage() {
 
             <div className="pt-4 border-t border-slate-800 flex items-center justify-between text-xs">
               <span className="text-[11px] text-slate-500">
-                Added: {new Date(c.created_at).toLocaleDateString()}
+                Added: {formatDate(c.created_at)}
               </span>
               <span className="text-xs font-semibold text-indigo-400 hover:underline cursor-pointer">
                 View History →

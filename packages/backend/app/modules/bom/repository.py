@@ -5,9 +5,10 @@ BOM Module — Repository Layer
 from typing import Optional
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.modules.bom.models import BOMHeader, BOMItem
+from app.modules.masters.models import Material
 
 
 class BOMRepository:
@@ -17,18 +18,24 @@ class BOMRepository:
     async def get_by_id(self, bom_id: str) -> Optional[BOMHeader]:
         result = await self.db.execute(
             select(BOMHeader)
-            .options(selectinload(BOMHeader.items).selectinload(BOMItem.material))
+            .options(
+                joinedload(BOMHeader.items).joinedload(BOMItem.material).joinedload(Material.category),
+                joinedload(BOMHeader.items).joinedload(BOMItem.material).joinedload(Material.unit),
+            )
             .where(BOMHeader.id == bom_id, BOMHeader.is_deleted.is_(False))
         )
-        return result.scalar_one_or_none()
+        return result.unique().scalar_one_or_none()
 
     async def get_by_sales_order_id(self, sales_order_id: str) -> Optional[BOMHeader]:
         result = await self.db.execute(
             select(BOMHeader)
-            .options(selectinload(BOMHeader.items).selectinload(BOMItem.material))
+            .options(
+                joinedload(BOMHeader.items).joinedload(BOMItem.material).joinedload(Material.category),
+                joinedload(BOMHeader.items).joinedload(BOMItem.material).joinedload(Material.unit),
+            )
             .where(BOMHeader.sales_order_id == sales_order_id, BOMHeader.is_deleted.is_(False))
         )
-        return result.scalar_one_or_none()
+        return result.unique().scalar_one_or_none()
 
     async def list_boms(
         self,
