@@ -40,6 +40,7 @@ class BOMHeader(Base, SoftDeleteMixin, AuditMixin):
     items: Mapped[list["BOMItem"]] = relationship("BOMItem", back_populates="bom_header", cascade="all, delete-orphan", lazy="selectin")
     sales_order: Mapped["SalesOrder"] = relationship("SalesOrder", lazy="selectin")
     drawing: Mapped[Optional["Drawing"]] = relationship("Drawing", lazy="selectin")
+    task: Mapped[Optional["Task"]] = relationship("Task", foreign_keys=[task_id], lazy="selectin")
 
 
 class BOMItem(Base, SoftDeleteMixin):

@@ -30,7 +30,7 @@ from app.modules.inventory.schemas import (
 )
 from app.modules.masters.models import Material, MaterialCategory, Unit
 from app.modules.bom.models import BOMHeader, BOMItem
-from app.modules.purchase.models import PurchaseRequirement, PurchaseRequirementItem
+from app.modules.purchase.models import PurchaseRequirement, PurchaseRequirementItem, PurchaseRequirementStatusHistory
 from app.modules.purchase.service import PurchaseService
 from app.modules.sales_orders.models import SalesOrder
 from app.modules.tasks.models import Task
@@ -667,11 +667,25 @@ class StoreCheckService:
         if not shortage_items:
             return []
 
+        year = datetime.now(timezone.utc).year
+        count_res = await self.db.execute(select(func.count(PurchaseRequirement.id)))
+        seq = (count_res.scalar_one() or 0) + 1
+        pr_number = f"PR-{year}-{seq:04d}"
+
+        # Fetch Sales Order for required_by_date
+        so_result = await self.db.execute(select(SalesOrder).where(SalesOrder.id == store_check.sales_order_id))
+        sales_order = so_result.scalar_one_or_none()
+        req_by_date = sales_order.original_delivery_date if sales_order else None
+
         pr = PurchaseRequirement(
             id=str(uuid4()),
+            pr_number=pr_number,
+            sequence_number=seq,
             sales_order_id=store_check.sales_order_id,
             bom_header_id=store_check.bom_header_id,
+            store_check_id=store_check.id,
             status="OPEN",
+            required_by_date=req_by_date,
             remarks=f"Auto-generated from Store Check {store_check.id[:8]}",
             created_by=user_id,
         )
@@ -683,15 +697,29 @@ class StoreCheckService:
                 requirement_id=pr.id,
                 material_id=item.material_id,
                 required_quantity=item.shortage_quantity,
+                available_quantity=item.available_stock,
+                shortage_quantity=item.shortage_quantity,
+                status="Purchase Required",
+                required_by_date=req_by_date,
                 unit=item.bom_item.unit if item.bom_item else "NOS",
                 remarks=f"Shortage for SO {store_check.sales_order_id[:8]}",
             )
             self.db.add(pr_item)
             item.purchase_requirement_item_id = pr_item.id
 
+        # Record initial status history
+        history = PurchaseRequirementStatusHistory(
+            id=str(uuid4()),
+            requirement_id=pr.id,
+            from_status=None,
+            to_status="Purchase Required",
+            changed_by=user_id,
+            changed_at=datetime.now(timezone.utc),
+            remarks=f"Auto-generated requirement for {len(shortage_items)} shortage items",
+        )
+        self.db.add(history)
+
         # Update Sales Order status
-        so_result = await self.db.execute(select(SalesOrder).where(SalesOrder.id == store_check.sales_order_id))
-        sales_order = so_result.scalar_one_or_none()
         if sales_order and sales_order.status in ("STORE_CHECK", "PENDING", "APPROVED"):
             sales_order.status = "PURCHASE_PENDING"
 
@@ -703,7 +731,7 @@ class StoreCheckService:
             entity_id=pr.id,
             action="CREATE",
             timestamp=datetime.now(timezone.utc),
-            details=f"Auto-generated PR for {len(shortage_items)} shortage items against SO {store_check.sales_order_id}",
+            details=f"Auto-generated PR {pr_number} for {len(shortage_items)} shortage items against SO {store_check.sales_order_id}",
         )
         self.db.add(audit)
 

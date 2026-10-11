@@ -24,6 +24,8 @@ import {
   Eye,
   AlertTriangle,
   Loader2,
+  History,
+  MoreVertical,
 } from "lucide-react";
 import { AgGridReact } from "ag-grid-react";
 import {
@@ -101,6 +103,123 @@ const pitchBlackAgTheme = themeQuartz.withPart(colorSchemeDark).withParams({
   rowHeight: 52,
   headerHeight: 44,
 });
+
+// Action column dropdown cell renderer with 3-dots menu & Audit Logs
+function ActionDropdownCell({
+  order,
+  onEdit,
+  onDelete,
+  onLogs,
+}: {
+  order: SalesOrder;
+  onEdit: (o: SalesOrder) => void;
+  onDelete: (o: SalesOrder) => void;
+  onLogs: (o: SalesOrder) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    if (isOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isOpen]);
+
+  if (!order) return null;
+
+  return (
+    <div className="flex items-center gap-1.5 h-full py-1 relative" ref={menuRef}>
+      <Link
+        href={`/sales-orders/${order.id}`}
+        title="View Full Details"
+        className="inline-flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-colors"
+      >
+        <Eye className="w-3.5 h-3.5" />
+      </Link>
+      <button
+        type="button"
+        onClick={() => onEdit(order)}
+        title="Edit Sales Order"
+        className="inline-flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-amber-950/40 border border-zinc-800 hover:border-amber-500/40 text-amber-400 hover:text-amber-300 transition-colors cursor-pointer"
+      >
+        <Pencil className="w-3.5 h-3.5" />
+      </button>
+
+      <button
+        type="button"
+        onClick={() => onLogs(order)}
+        title="Audit Logs & Activity History"
+        className="inline-flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-blue-950/40 border border-zinc-800 hover:border-blue-500/40 text-blue-400 hover:text-blue-300 transition-colors cursor-pointer"
+      >
+        <History className="w-3.5 h-3.5" />
+      </button>
+
+      {/* 3-Dots Action Button */}
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        title="More Actions (3-Dots Menu)"
+        className="inline-flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-colors cursor-pointer"
+      >
+        <MoreVertical className="w-3.5 h-3.5 text-zinc-400" />
+      </button>
+
+      {/* 3-Dots Dropdown Menu Overlay */}
+      {isOpen && (
+        <div className="absolute right-0 top-10 w-48 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95">
+          <Link
+            href={`/sales-orders/${order.id}`}
+            onClick={() => setIsOpen(false)}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-zinc-800 transition-colors"
+          >
+            <Eye className="w-3.5 h-3.5 text-zinc-400" />
+            <span>View Order Details</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(false);
+              onEdit(order);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-amber-400 hover:bg-amber-950/30 transition-colors text-left"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            <span>Edit Order</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(false);
+              onLogs(order);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-blue-400 hover:bg-blue-950/30 transition-colors text-left font-medium"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Audit Logs & History</span>
+          </button>
+          <div className="my-1 border-t border-zinc-800" />
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(false);
+              onDelete(order);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-rose-400 hover:bg-rose-950/30 transition-colors text-left font-medium"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete Order</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function SalesOrdersPage() {
   // SWR: Instant load from session cache if available to prevent 0-to-5s blank screens
@@ -263,11 +382,16 @@ export default function SalesOrdersPage() {
     }
   };
 
-  // Edit & Delete States and Handlers
+  // Edit, Delete & Audit Logs States and Handlers
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState<SalesOrder | null>(null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [deletingOrder, setDeletingOrder] = useState<SalesOrder | null>(null);
+
+  const [isLogsOpen, setIsLogsOpen] = useState(false);
+  const [selectedLogOrder, setSelectedLogOrder] = useState<SalesOrder | null>(null);
+  const [orderLogs, setOrderLogs] = useState<any[]>([]);
+  const [isLoadingLogs, setIsLoadingLogs] = useState(false);
 
   const handleOpenEdit = useCallback((order: SalesOrder) => {
     setEditingOrder(order);
@@ -277,6 +401,21 @@ export default function SalesOrdersPage() {
   const handleOpenDelete = useCallback((order: SalesOrder) => {
     setDeletingOrder(order);
     setIsDeleteOpen(true);
+  }, []);
+
+  const handleOpenLogs = useCallback(async (order: SalesOrder) => {
+    setSelectedLogOrder(order);
+    setIsLogsOpen(true);
+    setIsLoadingLogs(true);
+    try {
+      const res = await api.get(`/audit-logs?entity_id=${order.id}&page_size=50`);
+      setOrderLogs(res.data?.data || []);
+    } catch (err) {
+      console.error("Failed to fetch audit logs for order:", err);
+      setOrderLogs([]);
+    } finally {
+      setIsLoadingLogs(false);
+    }
   }, []);
 
   const handleSaveEdit = async (updatedOrder: SalesOrder) => {
@@ -530,41 +669,22 @@ export default function SalesOrdersPage() {
       {
         headerName: "Actions",
         pinned: "right",
-        width: 165,
+        width: 180,
         cellRenderer: (params: any) => {
           const rowData: SalesOrder = params.data;
           if (!rowData) return null;
           return (
-            <div className="flex items-center gap-1.5 h-full py-1">
-              <Link
-                href={`/sales-orders/${rowData.id}`}
-                title="View Full Details"
-                className="inline-flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-colors"
-              >
-                <Eye className="w-3.5 h-3.5" />
-              </Link>
-              <button
-                type="button"
-                onClick={() => handleOpenEdit(rowData)}
-                title="Edit Sales Order"
-                className="inline-flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-amber-950/40 border border-zinc-800 hover:border-amber-500/40 text-amber-400 hover:text-amber-300 transition-colors cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenDelete(rowData)}
-                title="Delete Sales Order"
-                className="inline-flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-rose-950/40 border border-zinc-800 hover:border-rose-500/40 text-rose-400 hover:text-rose-300 transition-colors cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <ActionDropdownCell
+              order={rowData}
+              onEdit={handleOpenEdit}
+              onDelete={handleOpenDelete}
+              onLogs={handleOpenLogs}
+            />
           );
         },
       },
     ];
-  }, [handleOpenEdit, handleOpenDelete]);
+  }, [handleOpenEdit, handleOpenDelete, handleOpenLogs]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300 bg-black text-zinc-100 min-h-screen p-2 md:p-6">
@@ -1083,6 +1203,91 @@ export default function SalesOrdersPage() {
                   Delete Order
                 </>
               )}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ─── AUDIT LOGS & HISTORY MODAL ─── */}
+      <Modal
+        isOpen={isLogsOpen}
+        onClose={() => {
+          setIsLogsOpen(false);
+          setSelectedLogOrder(null);
+        }}
+        title={`Audit Logs & Change History — ${selectedLogOrder?.order_number || ""}`}
+        description={`Complete activity trail of all edits, updates, and status transitions for ${selectedLogOrder?.customer_name || "this order"}.`}
+        maxWidth="2xl"
+      >
+        <div className="space-y-4 py-2">
+          {isLoadingLogs ? (
+            <div className="py-12 text-center flex flex-col items-center justify-center gap-2">
+              <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
+              <span className="text-xs text-zinc-400">Fetching persistent audit logs from PostgreSQL database...</span>
+            </div>
+          ) : orderLogs.length === 0 ? (
+            <div className="p-8 text-center rounded-xl bg-zinc-900/50 border border-zinc-800 space-y-2">
+              <History className="w-8 h-8 text-zinc-600 mx-auto" />
+              <p className="text-xs font-semibold text-zinc-300">No audit log records found for this specific order.</p>
+              <p className="text-[11px] text-zinc-500">
+                Created on {selectedLogOrder?.created_at ? formatDate(selectedLogOrder.created_at) : "N/A"}. Edits and updates will automatically record here.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3 max-h-[450px] overflow-y-auto pr-1">
+              {orderLogs.map((log: any) => (
+                <div
+                  key={log.id}
+                  className="p-3.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-1.5 transition-all hover:border-zinc-700"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                          log.action === "CREATE"
+                            ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                            : log.action === "UPDATE"
+                            ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                            : log.action === "DELETE"
+                            ? "bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                            : "bg-blue-500/15 text-blue-300 border border-blue-500/30"
+                        }`}
+                      >
+                        {log.action}
+                      </span>
+                      <span className="text-xs font-semibold text-zinc-200">
+                        {log.details || `Performed ${log.action} on ${selectedLogOrder?.order_number}`}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono text-zinc-500">
+                      {log.timestamp ? new Date(log.timestamp).toLocaleString("en-IN") : "N/A"}
+                    </span>
+                  </div>
+
+                  {log.old_value && log.new_value && (
+                    <div className="text-[11px] font-mono bg-black/50 p-2 rounded border border-zinc-800 flex items-center gap-2 text-zinc-300">
+                      <span className="line-through text-rose-400">{log.old_value}</span>
+                      <span>→</span>
+                      <span className="text-emerald-400 font-bold">{log.new_value}</span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-3 text-[10px] text-zinc-500 pt-1">
+                    <span>User ID: <code className="text-zinc-400">{log.user_id ? log.user_id.slice(0, 8) : "System Admin"}</code></span>
+                    {log.field_name && <span>• Field: <code className="text-zinc-400">{log.field_name}</code></span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-zinc-800 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setIsLogsOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 cursor-pointer"
+            >
+              Close
             </button>
           </div>
         </div>

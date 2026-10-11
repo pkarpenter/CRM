@@ -33,6 +33,49 @@ def invalidate_user_cache(user_id: Optional[str] = None) -> None:
         _USER_CACHE.clear()
 
 
+def _detach_user_graph(db: AsyncSession, user: User) -> None:
+    """Expunge the user and every reachable related object from the session.
+
+    `Session.expunge` does not cascade, so each related object must be
+    expunged explicitly. All of them are loaded by `UserRepository.get_by_id`
+    (selectin chain) and warmed by the caller before this runs.
+    """
+    seen: set[int] = set()
+
+    def _expunge(obj: object) -> None:
+        if obj is None or id(obj) in seen:
+            return
+        seen.add(id(obj))
+        try:
+            db.expunge(obj)
+        except Exception:
+            # Already detached or transient — nothing to do.
+            pass
+
+    _expunge(user)
+    try:
+        roles = user.roles or []
+    except Exception:
+        roles = []
+    for ur in roles:
+        _expunge(ur)
+        role = getattr(ur, "role", None)
+        if role is not None:
+            _expunge(role)
+            try:
+                rps = role.role_permissions or []
+            except Exception:
+                rps = []
+            for rp in rps:
+                _expunge(rp)
+                _expunge(getattr(rp, "permission", None))
+    try:
+        if user.department is not None:
+            _expunge(user.department)
+    except Exception:
+        pass
+
+
 async def get_current_user(
     request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
@@ -60,9 +103,12 @@ async def get_current_user(
     now = time.time()
     cached = _USER_CACHE.get(user_id)
     if cached and (now - cached[1] < USER_CACHE_TTL):
-        user = cached[0]
-        request.state.user = user
-        return user
+        try:
+            user = await db.merge(cached[0], load=False)
+            request.state.user = user
+            return user
+        except Exception:
+            _USER_CACHE.pop(user_id, None)
 
     user_repo = UserRepository(db)
     user = await user_repo.get_by_id(user_id)
@@ -70,6 +116,20 @@ async def get_current_user(
         raise AuthenticationError(message="User not found")
     if not user.is_active:
         raise AuthenticationError(message="Account is deactivated")
+
+    # Warm every attribute/relationship the request cycle touches, then detach
+    # the WHOLE reachable graph BEFORE caching. Request-end session
+    # close/rollback expires every object bound to that session — caching a
+    # bound instance poisoned the cache and every later cache hit crashed
+    # with DetachedInstanceError (random 500s on approvals etc.). Expunging
+    # only the User is NOT enough: roles/role/permissions/department left
+    # behind still expire on rollback and crash on next touch. A fully
+    # detached snapshot can never expire, so cache hits stay safe.
+    _ = user.permission_set
+    _ = user.full_name
+    if user.department is not None:
+        _ = user.department.name
+    _detach_user_graph(db, user)
 
     # Store in cache
     _USER_CACHE[user_id] = (user, now)

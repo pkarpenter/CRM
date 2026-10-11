@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Optional
 from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload, joinedload
+from sqlalchemy.orm import selectinload, joinedload, raiseload
 
 from app.modules.sales_orders.models import SalesOrder, SalesOrderItem
 
@@ -74,7 +74,7 @@ class SalesOrderRepository:
         # Single query with joinedload customer
         query = (
             select(SalesOrder)
-            .options(joinedload(SalesOrder.customer))
+            .options(joinedload(SalesOrder.customer), raiseload(SalesOrder.items))
             .where(*base_filters)
             .order_by(SalesOrder.created_at.desc())
             .offset(offset)

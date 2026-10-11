@@ -102,7 +102,10 @@ class DrawingRevision(Base, AuditMixin):
     Each revision is a separate record (DWG-001 Rev A, Rev B, etc.)
     """
     __tablename__ = "drawing_revisions"
-    __table_args__ = ()
+    __table_args__ = (
+        Index("ix_drawing_revisions_drawing_id", "drawing_id"),
+        Index("ix_drawing_revisions_drawing_rev", "drawing_id", "revision_number"),
+    )
 
     drawing_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("drawings.id", ondelete="CASCADE"), nullable=False,

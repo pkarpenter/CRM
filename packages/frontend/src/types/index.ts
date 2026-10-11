@@ -271,16 +271,6 @@ export interface PurchaseRequest {
   items_count: number;
 }
 
-export interface PurchaseOrder {
-  id: string;
-  po_number: string;
-  supplier_id: string;
-  supplier_name?: string;
-  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "SENT" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CANCELLED";
-  total_amount: number;
-  expected_delivery_date?: string;
-  created_at: string;
-}
 
 export interface ProductionJob {
   id: string;
@@ -409,4 +399,208 @@ export interface AuditLog {
   request_id?: string;
   details?: string;
 }
+
+// ==========================================
+// MODULE 5: PURCHASE DEPARTMENT TYPES
+// ==========================================
+
+export type PurchaseStatus =
+  | "Purchase Required"
+  | "RFQ Sent"
+  | "Quotation Received"
+  | "PO Pending"
+  | "PO Released"
+  | "Material In Transit"
+  | "Material Received"
+  | "QC/Inspection Pending"
+  | "Accepted"
+  | "Rejected";
+
+export interface MaterialShortageItem {
+  id: string; // Requirement item ID
+  pr_id: string;
+  pr_number: string;
+  sales_order_id: string;
+  sales_order_number: string;
+  customer_id?: string | null;
+  customer_name?: string | null;
+  material_id: string;
+  material_code?: string | null;
+  material_name?: string | null;
+  material_grade?: string | null;
+  material_size?: string | null;
+  required_quantity: number;
+  available_quantity: number;
+  shortage_quantity: number;
+  unit?: string | null;
+  required_by_date?: string | null;
+  supplier_id?: string | null;
+  supplier_name?: string | null;
+  purchase_order_id?: string | null;
+  po_number?: string | null;
+  po_date?: string | null;
+  expected_inward_date?: string | null;
+  actual_inward_date?: string | null;
+  status: PurchaseStatus | string;
+  delay_days: number;
+  is_delayed: boolean;
+  rejected_quantity: number;
+  remarks?: string | null;
+}
+
+export interface PurchaseRequirementItem {
+  id: string;
+  requirement_id: string;
+  material_id: string;
+  required_quantity: number;
+  available_quantity: number;
+  shortage_quantity: number;
+  unit?: string;
+  required_by_date?: string | null;
+  supplier_id?: string | null;
+  purchase_order_id?: string | null;
+  po_number?: string | null;
+  po_date?: string | null;
+  expected_inward_date?: string | null;
+  actual_inward_date?: string | null;
+  status: PurchaseStatus | string;
+  rejected_quantity: number;
+  reopened_from_item_id?: string | null;
+  remarks?: string | null;
+  material?: {
+    id: string;
+    code: string;
+    name: string;
+    grade?: string;
+    size?: string;
+    unit?: string;
+  };
+  supplier?: {
+    id: string;
+    code: string;
+    name: string;
+    contact_person?: string;
+  };
+}
+
+export interface PurchaseRequirement {
+  id: string;
+  pr_number?: string;
+  sequence_number: number;
+  sales_order_id: string;
+  sales_order_number?: string;
+  customer_name?: string;
+  bom_header_id?: string | null;
+  store_check_id?: string | null;
+  status: string;
+  required_by_date?: string | null;
+  remarks?: string | null;
+  created_at: string;
+  items: PurchaseRequirementItem[];
+  status_history?: {
+    id: string;
+    from_status?: string | null;
+    to_status: string;
+    changed_by: string;
+    changed_at: string;
+    remarks?: string | null;
+  }[];
+}
+
+export interface PurchaseOrderItem {
+  id: string;
+  purchase_order_id: string;
+  material_id: string;
+  quantity: number;
+  unit?: string;
+  unit_price?: number;
+  total_price?: number;
+  received_quantity: number;
+  remarks?: string | null;
+  material?: {
+    id: string;
+    code: string;
+    name: string;
+    grade?: string;
+    size?: string;
+  };
+}
+
+export interface PurchaseOrder {
+  id: string;
+  po_number: string;
+  sequence_number: number;
+  supplier_id: string;
+  sales_order_id?: string | null;
+  sales_order_number?: string;
+  requirement_id?: string | null;
+  status: "PO_PENDING" | "PO_RELEASED" | "IN_TRANSIT" | "RECEIVED" | "CANCELLED" | string;
+  order_date: string;
+  expected_delivery_date?: string | null;
+  actual_delivery_date?: string | null;
+  total_amount?: number;
+  currency: string;
+  payment_terms?: string | null;
+  remarks?: string | null;
+  created_at: string;
+  items: PurchaseOrderItem[];
+  supplier?: {
+    id: string;
+    code: string;
+    name: string;
+    contact_person?: string;
+    phone?: string;
+    email?: string;
+  };
+  status_history?: {
+    id: string;
+    from_status?: string | null;
+    to_status: string;
+    changed_by: string;
+    changed_at: string;
+    remarks?: string | null;
+  }[];
+}
+
+export interface SupplierQuotation {
+  id: string;
+  supplier_id: string;
+  material_id: string;
+  requirement_id?: string | null;
+  quantity: number;
+  unit_price: number;
+  total_price: number;
+  delivery_days?: number | null;
+  validity_days?: number | null;
+  status: string;
+  remarks?: string | null;
+  created_at: string;
+  supplier?: {
+    id: string;
+    name: string;
+    code: string;
+  };
+  material?: {
+    id: string;
+    name: string;
+    code: string;
+  };
+}
+
+export interface PurchaseDashboardSummary {
+  total_shortages: number;
+  purchase_required_count: number;
+  rfq_sent_count: number;
+  quotation_received_count: number;
+  po_pending_count: number;
+  po_released_count: number;
+  in_transit_count: number;
+  material_received_count: number;
+  qc_pending_count: number;
+  accepted_count: number;
+  rejected_count: number;
+  delayed_count: number;
+  total_po_value: number;
+}
+
 

@@ -293,6 +293,8 @@ class Permissions:
     PURCHASE_CREATE_PO = Permission.PURCHASE_CREATE.value
     PURCHASE_APPROVE_PO = Permission.PURCHASE_APPROVE.value
     PURCHASE_RECORD_QUOTATION = Permission.PURCHASE_CREATE.value
+    PURCHASE_UPDATE = Permission.PURCHASE_UPDATE.value
+    PURCHASE_DELETE = Permission.PURCHASE_UPDATE.value
 
     PLANNING_VIEW = Permission.PLANNING_READ.value
     PLANNING_CREATE = Permission.PLANNING_CREATE.value

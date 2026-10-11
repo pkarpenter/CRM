@@ -282,6 +282,17 @@ export default function BOMPage() {
     });
   }, [currentBom, searchQuery, statusFilter]);
 
+  // Table me already added material_ids — ye form dropdown me nahi dikhne chahiye
+  const usedMaterialIds = useMemo(() => {
+    return new Set((currentBom?.items || []).map((it) => it.material_id).filter(Boolean));
+  }, [currentBom]);
+
+  // Only materials not yet in the table are shown in the form dropdown
+  // Edit mode me current item ka apna material visible rakho taaki value gayab na ho
+  const availableMasterMaterials = useMemo(() => {
+    return masterMaterials.filter((m) => !usedMaterialIds.has(m.id) || m.id === formItem.material_id);
+  }, [masterMaterials, usedMaterialIds, formItem.material_id]);
+
   // Master Material Selector Handler (Auto-fill Grade, Size, Unit)
   const handleMaterialSelect = (materialId: string) => {
     const mat = masterMaterials.find((m) => m.id === materialId);
@@ -326,20 +337,28 @@ export default function BOMPage() {
     }));
   };
 
-  // Open Add Item Modal
+  // Open Add Item Modal — default-select from materials not yet in the table
   const handleOpenAddItem = () => {
+    const notYetAdded = masterMaterials.filter(
+      (m) => !(currentBom?.items || []).some((it) => it.material_id === m.id)
+    );
+    if (masterMaterials.length > 0 && notYetAdded.length === 0) {
+      showToast("info", "All master materials are already added in the BOM table.");
+      return;
+    }
+    const defaultMat = notYetAdded[0] || masterMaterials[0];
     const nextItemNumber = (currentBom?.items?.length || 0) + 1;
     setFormItem({
       item_number: nextItemNumber,
       part_number: `PRT-${selectedOrder?.order_number?.replace("SO-", "") || "01"}-${String(nextItemNumber).padStart(2, "0")}`,
       component_description: "",
-      material_id: masterMaterials[0]?.id || "",
-      material_code: masterMaterials[0]?.code || "",
-      material_name: masterMaterials[0]?.name || "",
-      grade: masterMaterials[0]?.grade || masterGrades[0] || "",
-      size: masterMaterials[0]?.size || masterSizes[0] || "",
+      material_id: defaultMat?.id || "",
+      material_code: defaultMat?.code || "",
+      material_name: defaultMat?.name || "",
+      grade: defaultMat?.grade || masterGrades[0] || "",
+      size: defaultMat?.size || masterSizes[0] || "",
       required_quantity: 1,
-      unit: masterMaterials[0]?.unit || masterUnits[0] || "NOS",
+      unit: defaultMat?.unit || masterUnits[0] || "NOS",
       available_stock: 0,
       shortage: 1,
       availability_status: "SHORTAGE",
@@ -367,6 +386,16 @@ export default function BOMPage() {
       formItem.material_id = masterMaterials[0].id;
       formItem.material_code = masterMaterials[0].code;
       formItem.material_name = masterMaterials[0].name;
+    }
+
+    // Duplicate guard: jo material table me hai vo dobara add na ho
+    // Edit mode me apne khud ke index ko ignore karo
+    const duplicateIndex = (currentBom?.items || []).findIndex(
+      (it, idx) => it.material_id && it.material_id === formItem.material_id && idx !== editingItemIndex
+    );
+    if (duplicateIndex !== -1) {
+      showToast("error", "This material is already added in the BOM table. Please select a different material.");
+      return;
     }
 
     const newItem: BOMItem = {
@@ -1106,10 +1135,14 @@ export default function BOMPage() {
             </div>
           </div>
 
-          {/* Master Material Dropdown (BR-4) */}
+          {/* Master Material Dropdown (BR-4) — table items hidden, only remaining shown */}
           <div>
             <label className="text-zinc-400 font-semibold block mb-1">
               Material (From Master) <span className="text-rose-400">*</span>
+              <span className="ml-2 text-[10px] font-normal text-zinc-500">
+                ({availableMasterMaterials.length} available
+                {usedMaterialIds.size > 0 ? `, ${usedMaterialIds.size} already in table — hidden` : ""})
+              </span>
             </label>
             <select
               value={formItem.material_id || ""}
@@ -1117,12 +1150,17 @@ export default function BOMPage() {
               className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700/70 text-zinc-100 focus:outline-none focus:border-amber-500"
             >
               <option value="">-- Select Master Material --</option>
-              {masterMaterials.map((mat) => (
+              {availableMasterMaterials.map((mat) => (
                 <option key={mat.id} value={mat.id}>
                   {mat.code} — {mat.name} {mat.grade ? `(${mat.grade})` : ""}
                 </option>
               ))}
             </select>
+            {availableMasterMaterials.length === 0 && masterMaterials.length > 0 && (
+              <p className="mt-1 text-[11px] text-amber-400">
+                All master materials are already added in the table. Delete an item from the table to make it available again.
+              </p>
+            )}
           </div>
 
           {/* Master Grade & Size (BR-4) */}

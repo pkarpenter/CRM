@@ -8,7 +8,8 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import OrderStatus, TaskType
-from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.exceptions import NotFoundError, ValidationError
+from app.modules.audit_logs.models import AuditLog
 from app.modules.customers.models import Customer
 from app.modules.customers.repository import CustomerRepository
 from app.modules.sales_orders.models import SalesOrder, SalesOrderItem
@@ -160,11 +161,24 @@ class SalesOrderService:
             )
             await self.task_repo.create(design_task)
 
+        # Audit Log: Creation
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=created_by,
+            entity_type="SALES_ORDER",
+            entity_id=order.id,
+            action="CREATE",
+            timestamp=now,
+            details=f"Created Sales Order {order.order_number} for Customer '{customer.company_name}'",
+        )
+        self.db.add(audit)
+
         await self.db.commit()
         return await self.get_order(order.id)
 
     async def update_order(self, order_id: str, data: SalesOrderUpdate, updated_by: str) -> SalesOrder:
         order = await self.get_order(order_id)
+        now = datetime.now(timezone.utc)
 
         # Update customer info if provided
         if (data.customer_name or data.customer_contact) and order.customer:
@@ -175,17 +189,48 @@ class SalesOrderService:
                 order.customer.phone = data.customer_contact.strip()
                 order.customer.mobile = data.customer_contact.strip()
 
+        changed_fields = []
         for k, v in data.model_dump(exclude_unset=True).items():
             if k not in ("customer_name", "customer_contact") and hasattr(order, k):
+                old_val = getattr(order, k)
+                if old_val != v:
+                    changed_fields.append(k)
                 setattr(order, k, v)
 
         order.updated_by = updated_by
+
+        # Audit Log: Update
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=updated_by,
+            entity_type="SALES_ORDER",
+            entity_id=order.id,
+            action="UPDATE",
+            timestamp=now,
+            details=f"Updated Sales Order {order.order_number} fields: {', '.join(changed_fields) if changed_fields else 'general details'}",
+        )
+        self.db.add(audit)
+
         await self.db.commit()
         return await self.get_order(order.id)
 
     async def delete_order(self, order_id: str, deleted_by: str) -> bool:
         order = await self.get_order(order_id)
+        now = datetime.now(timezone.utc)
         order.soft_delete(deleted_by)
+
+        # Audit Log: Delete
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=deleted_by,
+            entity_type="SALES_ORDER",
+            entity_id=order.id,
+            action="DELETE",
+            timestamp=now,
+            details=f"Deleted Sales Order {order.order_number}",
+        )
+        self.db.add(audit)
+
         await self.db.commit()
         return True
 
@@ -196,6 +241,7 @@ class SalesOrderService:
         user: Any,
     ) -> SalesOrder:
         order = await self.get_order(order_id)
+        old_status = order.status
         
         # Execute workflow transition
         event = await self.workflow_engine.transition(
@@ -229,6 +275,21 @@ class SalesOrderService:
             await self.task_repo.create(design_task)
         elif data.to_state == OrderStatus.COMPLETED:
             order.completed_at = now
+
+        # Audit Log: Status Change
+        audit = AuditLog(
+            id=str(uuid4()),
+            user_id=user.id,
+            entity_type="SALES_ORDER",
+            entity_id=order.id,
+            action="STATUS_CHANGE",
+            field_name="status",
+            old_value=old_status,
+            new_value=data.to_state,
+            timestamp=now,
+            details=f"Order status changed from {old_status} to {data.to_state}. Remarks: {data.remarks or 'N/A'}",
+        )
+        self.db.add(audit)
 
         await self.db.commit()
         return await self.get_order(order.id)

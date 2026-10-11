@@ -5,7 +5,7 @@ Design Module — Repository Layer
 from typing import Optional
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, joinedload, raiseload
 
 from app.modules.design.models import DesignDocument, Drawing, DrawingApproval, DrawingRevision
 
@@ -18,19 +18,43 @@ class DesignRepository:
         result = await self.db.execute(
             select(Drawing)
             .options(
-                selectinload(Drawing.revisions).selectinload(DrawingRevision.approvals),
-                selectinload(Drawing.documents),
-                selectinload(Drawing.sales_order),
+                joinedload(Drawing.revisions).joinedload(DrawingRevision.approvals),
+                joinedload(Drawing.documents),
+                raiseload(Drawing.sales_order),
             )
             .where(Drawing.id == drawing_id)
         )
-        return result.scalar_one_or_none()
+        return result.unique().scalar_one_or_none()
 
     async def get_drawing_by_number(self, drawing_number: str) -> Optional[Drawing]:
         result = await self.db.execute(
             select(Drawing).where(Drawing.drawing_number == drawing_number)
         )
         return result.scalar_one_or_none()
+
+    def _drawing_filters(
+        self,
+        sales_order_id: Optional[str] = None,
+        status: Optional[str] = None,
+        search: Optional[str] = None,
+    ):
+        filters = []
+        if sales_order_id:
+            filters.append(Drawing.sales_order_id == sales_order_id)
+        if status and status.upper() != "ALL":
+            filters.append(Drawing.status.ilike(status))
+        if search:
+            search_pattern = f"%{search}%"
+            filters.append(
+                or_(
+                    Drawing.drawing_number.ilike(search_pattern),
+                    Drawing.title.ilike(search_pattern),
+                    Drawing.customer_name.ilike(search_pattern),
+                    Drawing.product_description.ilike(search_pattern),
+                    Drawing.assigned_to.ilike(search_pattern),
+                )
+            )
+        return filters
 
     async def list_drawings(
         self,
@@ -40,32 +64,31 @@ class DesignRepository:
         offset: int = 0,
         limit: int = 50,
     ) -> tuple[list[Drawing], int]:
-        query = select(Drawing).options(
-            selectinload(Drawing.revisions).selectinload(DrawingRevision.approvals),
-            selectinload(Drawing.documents),
-            selectinload(Drawing.sales_order),
-        )
-        if sales_order_id:
-            query = query.where(Drawing.sales_order_id == sales_order_id)
-        if status and status.upper() != "ALL":
-            query = query.where(Drawing.status.ilike(status))
-        if search:
-            search_pattern = f"%{search}%"
-            query = query.where(
-                or_(
-                    Drawing.drawing_number.ilike(search_pattern),
-                    Drawing.title.ilike(search_pattern),
-                    Drawing.customer_name.ilike(search_pattern),
-                    Drawing.product_description.ilike(search_pattern),
-                    Drawing.assigned_to.ilike(search_pattern),
-                )
-            )
+        # Clamp limit to avoid WAN-heavy 100-row graph loads (see approval trace)
+        limit = min(limit, 50)
+        filters = self._drawing_filters(sales_order_id, status, search)
 
-        count_query = select(func.count()).select_from(query.subquery())
-        total = (await self.db.execute(count_query)).scalar_one()
+        query = select(Drawing).options(
+            joinedload(Drawing.revisions).joinedload(DrawingRevision.approvals),
+            joinedload(Drawing.documents),
+            raiseload(Drawing.sales_order),
+        )
+        if filters:
+            query = query.where(*filters)
 
         result = await self.db.execute(query.order_by(Drawing.created_at.desc()).offset(offset).limit(limit))
-        return list(result.scalars().all()), total
+        items = list(result.unique().scalars().all())
+
+        # If on page 1 and returned count is less than limit, no need for second WAN round trip
+        if offset == 0 and len(items) < limit:
+            total = len(items)
+        else:
+            count_q = select(func.count(Drawing.id))
+            if filters:
+                count_q = count_q.where(*filters)
+            total = (await self.db.execute(count_q)).scalar_one()
+
+        return items, total
 
     async def create_drawing(self, drawing: Drawing) -> Drawing:
         self.db.add(drawing)

@@ -26,6 +26,10 @@ import {
   UserCheck,
   Building2,
   LogOut,
+  FileText,
+  AlertTriangle,
+  History,
+  Receipt,
 } from "lucide-react";
 
 interface NavItem {
@@ -97,10 +101,37 @@ export function Sidebar() {
           badge: "Low stock",
           badgeVariant: "danger",
         },
+      ],
+    },
+    {
+      title: "Purchase Department",
+      items: [
         {
-          label: "Procurement / PO",
+          label: "Purchase Dashboard",
           href: "/purchase",
-          icon: Truck,
+          icon: ShoppingCart,
+          badge: "Module 5",
+          badgeVariant: "warning",
+        },
+        {
+          label: "Material Shortages",
+          href: "/purchase?tab=shortages",
+          icon: AlertTriangle,
+        },
+        {
+          label: "Purchase Orders (PO)",
+          href: "/purchase?tab=orders",
+          icon: FileText,
+        },
+        {
+          label: "Supplier Quotations",
+          href: "/purchase?tab=quotations",
+          icon: Receipt,
+        },
+        {
+          label: "Activity & Audit Logs",
+          href: "/purchase?tab=logs",
+          icon: History,
         },
       ],
     },

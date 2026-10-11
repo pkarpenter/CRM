@@ -7,7 +7,7 @@ export const api = axios.create({
   headers: {
     "Content-Type": "application/json",
   },
-  timeout: 15000,
+  timeout: 45000,
 });
 
 // Helper to acquire a fresh token using refresh token or auto-login
@@ -154,5 +154,43 @@ const originalGet = api.get.bind(api);
   inFlightGets.set(cacheKey, promise);
   return promise as Promise<R>;
 };
+
+// Single-flight guard for mutations (POST/PUT/PATCH): double-click on
+// Approve / Sign-off must not fire duplicate requests (screenshot showed 3x approval).
+// Same URL + same body within 2s returns the same promise instead of a new network call.
+const inFlightMutations = new Map<string, Promise<any>>();
+const MUTATION_DEDUP_WINDOW_MS = 2000;
+
+function mutationKey(method: string, url: string, data: any): string {
+  try {
+    return `${method}__${url}__${JSON.stringify(data ?? {})}`;
+  } catch {
+    return `${method}__${url}`;
+  }
+}
+
+function dedupMutation<T extends (...args: any[]) => Promise<any>>(method: string, fn: T): T {
+  return (async (url: string, data?: any, config?: any) => {
+    // Allow opt-out per-request: api.post(url, data, { dedup: false })
+    if (config?.dedup === false) {
+      return fn(url, data, config);
+    }
+    const key = mutationKey(method, url, data);
+    if (inFlightMutations.has(key)) {
+      return inFlightMutations.get(key)!;
+    }
+    const promise = fn(url, data, config).finally(() => {
+      setTimeout(() => {
+        inFlightMutations.delete(key);
+      }, MUTATION_DEDUP_WINDOW_MS);
+    });
+    inFlightMutations.set(key, promise);
+    return promise;
+  }) as T;
+}
+
+(api as any).post = dedupMutation("POST", api.post.bind(api));
+(api as any).put = dedupMutation("PUT", api.put.bind(api));
+(api as any).patch = dedupMutation("PATCH", api.patch.bind(api));
 
 export default api;

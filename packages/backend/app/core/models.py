@@ -55,6 +55,7 @@ from app.modules.purchase.models import (
     PurchaseOrderStatusHistory,
     PurchaseRequirement,
     PurchaseRequirementItem,
+    PurchaseRequirementStatusHistory,
     SupplierQuotation,
 )
 from app.modules.sales_orders.models import SalesOrder, SalesOrderItem
@@ -107,6 +108,7 @@ __all__ = [
     "PurchaseOrderStatusHistory",
     "PurchaseRequirement",
     "PurchaseRequirementItem",
+    "PurchaseRequirementStatusHistory",
     "SupplierQuotation",
     "SalesOrder",
     "SalesOrderItem",

@@ -46,3 +46,44 @@ export function formatDateTime(dateStr?: string | null): string {
     return dateStr;
   }
 }
+
+/** Debounce: rapid calls collapse into one trailing call after `wait` ms. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function debounce<T extends (...args: any[]) => any>(fn: T, wait = 300) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const debounced = (...args: Parameters<T>) => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      fn(...args);
+    }, wait);
+  };
+  debounced.cancel = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+  return debounced;
+}
+
+/** Throttle: at most one call per `limit` ms (leading edge + trailing). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function throttle<T extends (...args: any[]) => any>(fn: T, limit = 500) {
+  let inThrottle = false;
+  let lastArgs: Parameters<T> | null = null;
+  return (...args: Parameters<T>) => {
+    if (!inThrottle) {
+      fn(...args);
+      inThrottle = true;
+      setTimeout(() => {
+        inThrottle = false;
+        if (lastArgs) {
+          const a = lastArgs;
+          lastArgs = null;
+          fn(...a);
+        }
+      }, limit);
+    } else {
+      lastArgs = args;
+    }
+  };
+}
