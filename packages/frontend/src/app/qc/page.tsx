@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
+import { formatDateTime } from "@/lib/utils";
 import { QCInspection } from "@/types";
 
 export default function QCPage() {
@@ -113,7 +114,7 @@ export default function QCPage() {
                     {ins.overall_remarks}
                   </td>
                   <td className="py-3.5 px-4 text-slate-500 whitespace-nowrap">
-                    {new Date(ins.created_at).toLocaleString()}
+                    {formatDateTime(ins.created_at)}
                   </td>
                 </tr>
               ))}

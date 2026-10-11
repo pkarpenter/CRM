@@ -25,7 +25,7 @@ import { StatusBadge, PriorityBadge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { MOCK_SALES_ORDERS, MOCK_DRAWINGS, MOCK_BOM } from "@/lib/mockData";
 import api from "@/lib/api";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, todayISTDateString } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { SalesOrder } from "@/types";
 
@@ -157,7 +157,7 @@ export default function SalesOrderDetailPage() {
       reason: revReason,
       revisedBy: user?.full_name || "Manager",
       approvedBy: "Self",
-      createdAt: new Date().toISOString().split("T")[0],
+      createdAt: todayISTDateString(),
     };
     setDeliveryRevisions([...deliveryRevisions, newRev]);
 

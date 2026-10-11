@@ -20,6 +20,7 @@ class BOMItemBase(BaseModel):
     required_quantity: float = Field(..., gt=0)
     unit: Optional[str] = "NOS"
     remarks: Optional[str] = None
+    available_stock: Optional[float] = None
 
 
 class BOMItemCreate(BOMItemBase):

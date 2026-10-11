@@ -5,6 +5,7 @@ import { ExternalLink, Download } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Drawing, DesignDocument } from "@/types";
 import { downloadTechnicalDocument, openDocumentInNewTab } from "@/lib/designDocExport";
+import { todayISTDateString } from "@/lib/utils";
 
 function formatBytes(bytes?: number): string {
   if (!bytes) return "0 B";
@@ -88,7 +89,7 @@ export function PreviewDocModal({
                 <text x="760" y="748" fill="#f4f4f5" fontSize="11" fontWeight="bold">{selectedDocForPreview?.file_name}</text>
 
                 <text x="960" y="730" fill="#71717a" fontSize="9">ENGINEER / DATE:</text>
-                <text x="960" y="748" fill="#fbbf24" fontSize="10">{selectedDrawing?.assigned_to || "Marcus Vance"} • {new Date().toISOString().split("T")[0]}</text>
+                <text x="960" y="748" fill="#fbbf24" fontSize="10">{selectedDrawing?.assigned_to || "Marcus Vance"} • {todayISTDateString()}</text>
 
                 <g stroke="#38bdf8" strokeWidth="1.8" fill="none">
                   <rect x="120" y="220" width="460" height="200" rx="8" stroke="#38bdf8" strokeWidth="2"/>

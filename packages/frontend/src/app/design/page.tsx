@@ -82,7 +82,7 @@ import {
   DrawingActivityLog,
 } from "@/types";
 import { useAuth } from "@/context/AuthContext";
-import { formatDate, formatDateTime } from "@/lib/utils";
+import { formatDate, formatDateTime, nowISTInputDateTime, toISTDateString } from "@/lib/utils";
 import api from "@/lib/api";
 
 // Register AG Grid Community modules
@@ -512,8 +512,7 @@ export default function DesignPage() {
     if (newStatus === "Approved" || newStatus === "Revision Required") {
       setSelectedDrawing(targetDrawing);
       setReviewAction(newStatus === "Approved" ? "APPROVED" : "REVISION_REQUIRED");
-      const now = new Date();
-      const localISO = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      const localISO = nowISTInputDateTime();
       setApprovalDateTime(localISO);
       setReviewComments("");
       setApprovalModalOpen(true);
@@ -643,8 +642,8 @@ export default function DesignPage() {
       product_description: "",
       quantity: 1,
       assigned_to: user?.full_name || "Marcus Vance (CAD Lead)",
-      design_start_date: new Date().toISOString().split("T")[0],
-      target_completion_date: new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0],
+      design_start_date: toISTDateString(new Date()),
+      target_completion_date: toISTDateString(new Date(Date.now() + 7 * 86400000)),
       actual_completion_date: "",
       current_revision: "Rev A",
       status: "Pending",
@@ -1920,8 +1919,7 @@ export default function DesignPage() {
                       <button
                         onClick={() => {
                           setReviewAction("APPROVED");
-                          const now = new Date();
-                          const localISO = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+                          const localISO = nowISTInputDateTime();
                           setApprovalDateTime(localISO);
                           setReviewComments("");
                           setApprovalModalOpen(true);
@@ -2318,8 +2316,7 @@ export default function DesignPage() {
         onOpenEdit={handleOpenEdit}
         onOpenSignOff={() => {
           setReviewAction("APPROVED");
-          const now = new Date();
-          const localISO = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+          const localISO = nowISTInputDateTime();
           setApprovalDateTime(localISO);
           setReviewComments("");
           setApprovalModalOpen(true);
@@ -2440,8 +2437,7 @@ export default function DesignPage() {
         onReviewSignOff={(dwg) => {
           setSelectedDrawing(dwg);
           setReviewAction("APPROVED");
-          const now = new Date();
-          const localISO = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+          const localISO = nowISTInputDateTime();
           setApprovalDateTime(localISO);
           setReviewComments("");
           setApprovalModalOpen(true);

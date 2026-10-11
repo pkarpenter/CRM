@@ -39,7 +39,7 @@ import {
 import { Drawer } from "@/components/ui/Drawer";
 import { Modal } from "@/components/ui/Modal";
 import api from "@/lib/api";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import { SalesOrder, Priority } from "@/types";
 
 // Helper to map backend database response to frontend SalesOrder
@@ -1260,7 +1260,7 @@ export default function SalesOrdersPage() {
                       </span>
                     </div>
                     <span className="text-[10px] font-mono text-zinc-500">
-                      {log.timestamp ? new Date(log.timestamp).toLocaleString("en-IN") : "N/A"}
+                      {log.timestamp ? formatDateTime(log.timestamp) : "N/A"}
                     </span>
                   </div>
 

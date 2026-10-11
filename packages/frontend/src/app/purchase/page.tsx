@@ -34,7 +34,7 @@ import {
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { api } from "@/lib/api";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import {
   MaterialShortageItem,
   PurchaseDashboardSummary,
@@ -1196,7 +1196,7 @@ export default function PurchasePage() {
                     )}
                   </div>
                   <div className="text-[11px] text-slate-500 whitespace-nowrap">
-                    {formatDate(log.timestamp)}
+                    {formatDateTime(log.timestamp)}
                   </div>
                 </div>
               ))

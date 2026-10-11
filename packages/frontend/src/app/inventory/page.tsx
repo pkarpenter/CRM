@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { api } from "@/lib/api";
+import { formatDateTime } from "@/lib/utils";
 import { MOCK_STOCK } from "@/lib/mockData";
 import { StockSummary, StoreCheckItem, AuditLog } from "@/types";
 
@@ -1559,14 +1560,7 @@ export default function InventoryPage() {
                     return (
                       <tr key={log.id} className="hover:bg-slate-800/30 transition-colors">
                         <td className="py-3.5 px-4 font-mono text-[11px] text-slate-400 whitespace-nowrap">
-                          {new Date(log.timestamp).toLocaleString("en-IN", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                            second: "2-digit",
-                          })}
+                          {formatDateTime(log.timestamp)}
                         </td>
                         <td className="py-3.5 px-4 text-center">
                           {action === "CREATE" && (

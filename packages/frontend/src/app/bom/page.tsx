@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   Layers,
@@ -31,9 +32,13 @@ import {
   AlertCircle,
   ChevronRight,
   Info,
+  MoreVertical,
+  History,
+  Tag,
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
+import { Drawer } from "@/components/ui/Drawer";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import { BOM, BOMItem, SalesOrder, Drawing } from "@/types";
 import api from "@/lib/api";
@@ -72,6 +77,140 @@ interface MasterMaterial {
   unit?: string;
 }
 
+// Approved-drawing status check (BR-1): tolerant to case/whitespace variants
+// such as "Approved", "APPROVED" or " approved ".
+const isApprovedDrawingStatus = (status?: string | null): boolean =>
+  (status || "").trim().toLowerCase() === "approved";
+
+// 3-dot action cell for BOM line items: Edit / Delete (with confirm) / Logs.
+// Uses React Portal (createPortal) to escape AG Grid's cell/row overflow:hidden clipping.
+function ItemActionCell({
+  item,
+  viewIndex,
+  disabled,
+  onEdit,
+  onDelete,
+  onLogs,
+}: {
+  item: BOMItem;
+  viewIndex: number;
+  disabled: boolean;
+  onEdit: (item: BOMItem, viewIndex: number) => void;
+  onDelete: (item: BOMItem, viewIndex: number) => void;
+  onLogs: (item: BOMItem) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number }>({ top: 0, right: 0 });
+
+  const handleToggle = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (!isOpen && buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      const dropdownHeight = 150;
+      const wouldOverflowBottom = rect.bottom + dropdownHeight > window.innerHeight;
+      const top = wouldOverflowBottom
+        ? Math.max(10, rect.top - dropdownHeight)
+        : rect.bottom + 6;
+      const right = Math.max(12, window.innerWidth - rect.right);
+      setMenuPos({ top, right });
+    }
+    setIsOpen((prev) => !prev);
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleClose = () => setIsOpen(false);
+    window.addEventListener("scroll", handleClose, true);
+    window.addEventListener("resize", handleClose);
+    return () => {
+      window.removeEventListener("scroll", handleClose, true);
+      window.removeEventListener("resize", handleClose);
+    };
+  }, [isOpen]);
+
+  if (!item) return null;
+
+  return (
+    <div className="flex items-center justify-center h-full">
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={handleToggle}
+        title="Row actions"
+        className={`inline-flex items-center justify-center p-1.5 rounded-lg border transition-colors cursor-pointer ${
+          isOpen
+            ? "bg-amber-600 border-amber-500 text-white shadow-md shadow-amber-600/30"
+            : "bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300 hover:text-white"
+        }`}
+      >
+        <MoreVertical className="w-3.5 h-3.5" />
+      </button>
+
+      {isOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999]"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsOpen(false);
+            }}
+          >
+            <div
+              className="fixed w-44 bg-zinc-900/95 backdrop-blur-md border border-zinc-700/80 rounded-xl shadow-2xl p-1.5 z-[10000] animate-in fade-in zoom-in-95"
+              style={{ top: `${menuPos.top}px`, right: `${menuPos.right}px` }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(false);
+                  onEdit(item, viewIndex);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-amber-400 hover:bg-amber-950/40 hover:text-amber-300 transition-colors text-left disabled:opacity-30 cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Item</span>
+              </button>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(false);
+                  onDelete(item, viewIndex);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-rose-400 hover:bg-rose-950/40 hover:text-rose-300 transition-colors text-left font-medium disabled:opacity-30 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Item</span>
+              </button>
+              <div className="my-1 border-t border-zinc-800" />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(false);
+                  onLogs(item);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-blue-400 hover:bg-blue-950/40 hover:text-blue-300 transition-colors text-left font-medium cursor-pointer"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>View Logs</span>
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}
+
 export default function BOMPage() {
   // Data States
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([]);
@@ -103,7 +242,123 @@ export default function BOMPage() {
   const [isItemModalOpen, setIsItemModalOpen] = useState<boolean>(false);
   const [editingItemIndex, setEditingItemIndex] = useState<number | null>(null);
   const [isCompleteModalOpen, setIsCompleteModalOpen] = useState<boolean>(false);
-  const [prCreatedNotice, setPrCreatedNotice] = useState<boolean>(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ item: BOMItem; index: number } | null>(null);
+  const [logsTarget, setLogsTarget] = useState<BOMItem | null>(null);
+  const [isLogsModalOpen, setIsLogsModalOpen] = useState<boolean>(false);
+  const [selectedLogView, setSelectedLogView] = useState<"ITEM" | "ALL">("ITEM");
+
+  // Per-item & BOM activity log (add / update / stock adjust / delete with date-time), persisted per order
+  interface ItemLogEntry {
+    id: string;
+    itemId?: string;
+    partNumber?: string;
+    materialId?: string;
+    materialCode?: string;
+    itemNumber?: number;
+    itemLabel: string;
+    action: "ADDED" | "UPDATED" | "DELETED";
+    details: string;
+    at: string;
+  }
+  const [itemLogs, setItemLogs] = useState<ItemLogEntry[]>([]);
+
+  const itemLabelFor = useCallback((item: BOMItem) => {
+    const label = `#${item.item_number} ${item.part_number || ""} — ${item.component_description || item.description || item.material_name || "Item"}`;
+    return label.trim();
+  }, []);
+
+  const recordItemLog = useCallback(
+    (entry: Omit<ItemLogEntry, "id" | "at">) => {
+      const full: ItemLogEntry = {
+        ...entry,
+        id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        at: new Date().toISOString(),
+      };
+      setItemLogs((prev) => {
+        const next = [full, ...prev].slice(0, 500);
+        if (typeof window !== "undefined") {
+          try {
+            if (selectedOrderId) {
+              localStorage.setItem(`crm_bom_logs_${selectedOrderId}`, JSON.stringify(next));
+            }
+            localStorage.setItem("crm_bom_logs_recent", JSON.stringify(next.slice(0, 100)));
+          } catch {}
+        }
+        return next;
+      });
+    },
+    [selectedOrderId]
+  );
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && selectedOrderId) {
+      try {
+        const saved = localStorage.getItem(`crm_bom_logs_${selectedOrderId}`);
+        if (saved) {
+          setItemLogs(JSON.parse(saved));
+        } else {
+          const fallback = localStorage.getItem("crm_bom_logs_recent");
+          setItemLogs(fallback ? JSON.parse(fallback) : []);
+        }
+      } catch {
+        setItemLogs([]);
+      }
+    }
+  }, [selectedOrderId]);
+
+  // Robust item log matcher (matches by part_number, item_number, material_code, material_id, or itemId)
+  const isLogForTarget = useCallback((log: ItemLogEntry, target: BOMItem): boolean => {
+    if (!log || !target) return false;
+    if (log.partNumber && target.part_number && log.partNumber.trim().toLowerCase() === target.part_number.trim().toLowerCase()) {
+      return true;
+    }
+    if (log.itemId && target.id && log.itemId === target.id) {
+      return true;
+    }
+    if (log.materialId && target.material_id && log.materialId === target.material_id) {
+      return true;
+    }
+    if (log.materialCode && target.material_code && log.materialCode.trim().toLowerCase() === target.material_code.trim().toLowerCase()) {
+      return true;
+    }
+    if (log.itemNumber && target.item_number && log.itemNumber === target.item_number) {
+      return true;
+    }
+    return false;
+  }, []);
+
+  // Returns logs for target item, providing automatic baseline initialization if no prior logs exist
+  const getDisplayLogsForTarget = useCallback(
+    (target: BOMItem | null, logs: ItemLogEntry[]): ItemLogEntry[] => {
+      if (!target) return [];
+      const matched = logs.filter((l) => isLogForTarget(l, target));
+      if (matched.length > 0) return matched;
+
+      // Baseline fallback for existing items from drawing / database
+      return [
+        {
+          id: `init-${target.id || target.part_number || target.item_number}`,
+          itemId: target.id,
+          partNumber: target.part_number,
+          materialId: target.material_id,
+          materialCode: target.material_code,
+          itemNumber: target.item_number,
+          itemLabel: itemLabelFor(target),
+          action: "ADDED",
+          details: `Initial component specification — Required: ${target.required_quantity} ${target.unit || "NOS"}, Store Stock: ${target.available_stock || 0}, Shortage: ${target.shortage || 0} (${target.availability_status || "AVAILABLE"})`,
+          at: (currentBom as any)?.created_at || (currentBom as any)?.updated_at || new Date().toISOString(),
+        },
+      ];
+    },
+    [isLogForTarget, itemLabelFor, currentBom]
+  );
+
+  const displayedLogs = useMemo(() => {
+    if (selectedLogView === "ITEM" && logsTarget) {
+      return getDisplayLogsForTarget(logsTarget, itemLogs);
+    }
+    return itemLogs;
+  }, [selectedLogView, logsTarget, itemLogs, getDisplayLogsForTarget]);
 
   // Filter / Search
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -216,30 +471,38 @@ export default function BOMPage() {
         if (uList.length > 0) setMasterUnits(uList);
       }
 
-      // Restore previously selected order or choose the most appropriate default
-      const savedOrderId =
-        typeof window !== "undefined"
-          ? new URLSearchParams(window.location.search).get("order_id") ||
-            localStorage.getItem("crm_bom_selected_order_id")
-          : null;
+      // Choose the default order ONLY on first load — afterwards the user's
+      // manual dropdown choice is never overridden. Priority: explicit URL >
+      // order with an approved drawing > saved/current selection > first order.
+      // (A stale saved id must not pin the page to an order without an
+      // approved drawing — that silently disables Add Line Item.)
+      if (!hasInitializedRef.current) {
+        hasInitializedRef.current = true;
+        const urlOrderId =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("order_id")
+            : null;
+        const savedOrderId =
+          typeof window !== "undefined"
+            ? localStorage.getItem("crm_bom_selected_order_id")
+            : null;
 
-      const validSaved = savedOrderId && ordersList.some((o) => o.id === savedOrderId) ? savedOrderId : null;
-      const validCurrent = selectedOrderId && ordersList.some((o) => o.id === selectedOrderId) ? selectedOrderId : null;
+        const isValid = (id: string | null) => id && ordersList.some((o) => o.id === id) ? id : null;
+        const validUrl = isValid(urlOrderId);
+        const validSaved = isValid(savedOrderId);
+        const validCurrent = isValid(selectedOrderId);
 
-      if (validSaved) {
-        setSelectedOrderId(validSaved);
-      } else if (validCurrent) {
-        // Keep current selectedOrderId
-      } else if (ordersList.length > 0) {
-        // Prefer an order with an approved drawing if available
-        const approvedOrder = ordersList.find((so) => {
-          const d = dwgList.find((dwg) => dwg.sales_order_id === so.id);
-          return d && (d.status === "Approved" || d.status === "APPROVED");
-        });
-        const fallbackId = approvedOrder ? approvedOrder.id : ordersList[0].id;
-        setSelectedOrderId(fallbackId);
-        if (typeof window !== "undefined") {
-          localStorage.setItem("crm_bom_selected_order_id", fallbackId);
+        const approvedOrder = ordersList.find((so) =>
+          dwgList.some((dwg) => dwg.sales_order_id === so.id && isApprovedDrawingStatus(dwg.status))
+        );
+        const approvedOrderId = approvedOrder ? approvedOrder.id : null;
+
+        const pick = validUrl || approvedOrderId || validSaved || validCurrent || (ordersList[0]?.id ?? null);
+        if (pick && pick !== selectedOrderId) {
+          handleSelectOrder(pick);
+          if (approvedOrder && pick === approvedOrder.id && (validSaved || validCurrent) && validSaved !== approvedOrder.id && validCurrent !== approvedOrder.id) {
+            showToast("info", `Switched to ${approvedOrder.order_number} — it has an approved drawing.`);
+          }
         }
       }
     } catch (err) {
@@ -320,6 +583,7 @@ export default function BOMPage() {
               size: it.size || "",
               required_quantity: Number(it.required_quantity) || 1,
               unit: it.unit || "NOS",
+              available_stock: Number(it.available_stock) || 0,
               remarks: it.remarks || "",
             }));
             if (mergedBom.id) {
@@ -411,8 +675,43 @@ export default function BOMPage() {
   // BR-1: Check if BOM stage is unlocked
   const isDrawingApproved = useMemo(() => {
     if (!selectedDrawing) return false;
-    return selectedDrawing.status === "Approved" || selectedDrawing.status === "APPROVED";
+    return isApprovedDrawingStatus(selectedDrawing.status);
   }, [selectedDrawing]);
+
+  // Drawings with approved status (used for one-click switching when locked)
+  const approvedDrawings = useMemo(
+    () => drawings.filter((d) => isApprovedDrawingStatus(d.status)),
+    [drawings]
+  );
+
+  // Tracks whether the initial default order has been chosen — afterwards the
+  // user's manual dropdown choice is never overridden.
+  const hasInitializedRef = useRef(false);
+
+  // Refs mirror state so inline grid edits (cell renderers) can persist
+  // without stale closures: localStorage write is synchronous, server sync
+  // is debounced below.
+  const currentBomRef = useRef<BOM | null>(null);
+  const selectedOrderIdRef = useRef<string>("");
+  const inlineSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    currentBomRef.current = currentBom;
+  }, [currentBom]);
+
+  useEffect(() => {
+    selectedOrderIdRef.current = selectedOrderId;
+  }, [selectedOrderId]);
+
+  // Flush any pending inline-stock server sync on unmount.
+  useEffect(() => {
+    return () => {
+      if (inlineSyncTimerRef.current) {
+        clearTimeout(inlineSyncTimerRef.current);
+        inlineSyncTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Items Summary KPIs
   const totalItems = currentBom?.items?.length || 0;
@@ -441,8 +740,9 @@ export default function BOMPage() {
     });
   }, [currentBom, searchQuery, statusFilter]);
 
-  // Table me already added materials — ye form dropdown me nahi dikhne chahiye
-  // In edit mode (editingItemIndex !== null), current row ka material exclude mat karo taaki field empty na dikhe
+  // Materials already in the table stay out of the form dropdown.
+  // In edit mode (editingItemIndex !== null), keep the row being edited out
+  // of the used set so its own material remains visible.
   const { usedMaterialIds, usedMaterialCodes } = useMemo(() => {
     const ids = new Set<string>();
     const codes = new Set<string>();
@@ -469,6 +769,19 @@ export default function BOMPage() {
       return !idMatch && !codeMatch;
     });
   }, [masterMaterials, usedMaterialIds, usedMaterialCodes]);
+
+  // Text search inside the Add/Edit material dropdown
+  const [materialSearch, setMaterialSearch] = useState<string>("");
+  const filteredAvailableMaterials = useMemo(() => {
+    const q = materialSearch.toLowerCase().trim();
+    if (!q) return availableMasterMaterials;
+    return availableMasterMaterials.filter((m) =>
+      (m.code || "").toLowerCase().includes(q) ||
+      (m.name || "").toLowerCase().includes(q) ||
+      (m.grade || "").toLowerCase().includes(q) ||
+      (m.size || "").toLowerCase().includes(q)
+    );
+  }, [availableMasterMaterials, materialSearch]);
 
   // Master Material Selector Handler (Auto-fill Grade, Size, Unit, Description)
   const handleMaterialSelect = (materialId: string) => {
@@ -515,6 +828,115 @@ export default function BOMPage() {
     }));
   };
 
+  // Available Stock Change Handler — user-editable, shortage recalculated live
+  const handleAvailableStockChange = (stock: number) => {
+    const avail = Math.max(0, stock);
+    const req = formItem.required_quantity || 0;
+    const shortage = Math.max(0, req - avail);
+    setFormItem((prev) => ({
+      ...prev,
+      available_stock: avail,
+      shortage,
+      availability_status: shortage > 0 ? (avail > 0 ? "PARTIAL" : "SHORTAGE") : "AVAILABLE",
+    }));
+  };
+
+  // Debounced server persistence for inline Available Stock edits.
+  // Local state + localStorage are updated synchronously by the caller, so a
+  // refresh never loses numbers; this syncs the same values to the backend.
+  const scheduleInlineStockSync = useCallback(() => {
+    if (inlineSyncTimerRef.current) {
+      clearTimeout(inlineSyncTimerRef.current);
+    }
+    inlineSyncTimerRef.current = setTimeout(async () => {
+      inlineSyncTimerRef.current = null;
+      const bom = currentBomRef.current;
+      if (!bom?.id || !bom.items) return;
+      try {
+        await api.put(`/bom/${bom.id}`, {
+          remarks: bom.remarks || "",
+          items: bom.items.map((it, idx) => ({
+            item_number: idx + 1,
+            part_number: it.part_number,
+            component_description: it.component_description || it.description || "",
+            description: it.component_description || it.description || "",
+            material_id: it.material_id,
+            grade: it.grade || "",
+            size: it.size || "",
+            required_quantity: Number(it.required_quantity) || 1,
+            unit: it.unit || "NOS",
+            available_stock: Number(it.available_stock) || 0,
+            remarks: it.remarks || "",
+          })),
+        });
+        // NOTE: server response intentionally NOT applied to state — local
+        // state already holds the newest values; applying it could clobber
+        // newer keystrokes typed while the request was in flight.
+      } catch (err) {
+        console.warn("Inline stock sync warning:", err);
+      }
+    }, 800);
+  }, []);
+
+  // Inline Available Stock Change directly from AG Grid table row
+  const handleTableAvailableStockChange = useCallback((item: BOMItem, newStock: number) => {
+    const avail = Math.max(0, newStock);
+    const req = Number(item.required_quantity) || 0;
+    const shortage = Math.max(0, req - avail);
+    const status = shortage === 0 ? "AVAILABLE" : avail > 0 ? "PARTIAL" : "SHORTAGE";
+
+    const prevBom = currentBomRef.current;
+    if (!prevBom?.items) return;
+    const updatedItems = prevBom.items.map((it) => {
+      const isMatch =
+        (item.id && it.id === item.id) ||
+        (item.item_number && it.item_number === item.item_number) ||
+        (item.material_id && it.material_id === item.material_id);
+      if (!isMatch) return it;
+      return {
+        ...it,
+        available_stock: avail,
+        shortage,
+        availability_status: status,
+      };
+    });
+
+    const hasShortage = updatedItems.some((it) => (it.shortage || 0) > 0);
+    const updatedBom: BOM = {
+      ...prevBom,
+      items: updatedItems,
+      has_shortage: hasShortage,
+    };
+
+    // 1. Update UI instantly
+    currentBomRef.current = updatedBom;
+    setCurrentBom(updatedBom);
+
+    // 2. Persist locally synchronously — refresh-safe
+    const orderId = selectedOrderIdRef.current;
+    if (typeof window !== "undefined" && orderId) {
+      try {
+        localStorage.setItem(`crm_bom_${orderId}`, JSON.stringify(updatedBom));
+      } catch (e) {
+        console.warn("localStorage save failed", e);
+      }
+    }
+
+    // 3. Debounced backend sync (includes available_stock)
+    scheduleInlineStockSync();
+
+    recordItemLog({
+      itemId: item.id,
+      partNumber: item.part_number,
+      materialId: item.material_id,
+      materialCode: item.material_code,
+      itemNumber: item.item_number,
+      itemLabel: itemLabelFor(item),
+      action: "UPDATED",
+      details: `Available Stock adjusted: ${item.available_stock || 0} ➔ ${avail} (Shortage: ${shortage}, Store Status: ${status})`,
+    });
+  }, [itemLabelFor, recordItemLog, scheduleInlineStockSync]);
+
   // Open Add Item Modal — default-select from materials not yet in the table
   const handleOpenAddItem = () => {
     setEditingItemIndex(null);
@@ -549,13 +971,21 @@ export default function BOMPage() {
       availability_status: "SHORTAGE",
       remarks: "",
     });
+    setMaterialSearch("");
     setIsItemModalOpen(true);
   };
 
-  // Open Edit Item Modal
+  // Open Edit Item Modal (resolves the real index by id — grid rowIndex
+  // is unreliable when the grid is filtered or sorted)
   const handleOpenEditItem = (item: BOMItem, index: number) => {
-    setEditingItemIndex(index);
+    let realIndex = index;
+    if (item?.id && currentBom?.items) {
+      const found = currentBom.items.findIndex((it) => it.id === item.id);
+      if (found !== -1) realIndex = found;
+    }
+    setEditingItemIndex(realIndex);
     setFormItem({ ...item });
+    setMaterialSearch("");
     setIsItemModalOpen(true);
   };
 
@@ -646,6 +1076,19 @@ export default function BOMPage() {
       localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(localUpdatedBom));
     }
     setIsItemModalOpen(false);
+    recordItemLog({
+      itemId: newItem.id,
+      partNumber: newItem.part_number,
+      materialId: newItem.material_id,
+      materialCode: newItem.material_code,
+      itemNumber: newItem.item_number,
+      itemLabel: itemLabelFor(newItem),
+      action: editingItemIndex !== null ? "UPDATED" : "ADDED",
+      details:
+        editingItemIndex !== null
+          ? `Updated line item: Required: ${newItem.required_quantity} ${newItem.unit || "NOS"}, Store Stock: ${newItem.available_stock || 0}, Shortage: ${newItem.shortage || 0}${newItem.remarks ? `, Remarks: "${newItem.remarks}"` : ""}`
+          : `Added new line item: ${newItem.material_name || "Material"}${newItem.grade ? ` (${newItem.grade})` : ""}, Required: ${newItem.required_quantity} ${newItem.unit || "NOS"}, Store Stock: ${newItem.available_stock || 0}`,
+    });
     showToast(
       "success",
       `Item #${newItem.item_number} ${editingItemIndex !== null ? "updated" : "added"} and saved!`
@@ -662,6 +1105,7 @@ export default function BOMPage() {
         size: it.size || "",
         required_quantity: Number(it.required_quantity) || 1,
         unit: it.unit || "NOS",
+        available_stock: Number(it.available_stock) || 0,
         remarks: it.remarks || "",
       }));
 
@@ -701,6 +1145,19 @@ export default function BOMPage() {
   // Delete Line Item (with Immediate Server & Local Persistence)
   const handleDeleteItem = async (index: number) => {
     if (!currentBom?.items) return;
+    const removed = currentBom.items[index];
+    if (removed) {
+      recordItemLog({
+        itemId: removed.id,
+        partNumber: removed.part_number,
+        materialId: removed.material_id,
+        materialCode: removed.material_code,
+        itemNumber: removed.item_number,
+        itemLabel: itemLabelFor(removed),
+        action: "DELETED",
+        details: `Deleted line item #${removed.item_number} ${removed.part_number || ""} — ${removed.component_description || removed.material_name || "Material"} (Required Qty was ${removed.required_quantity} ${removed.unit || "NOS"})`,
+      });
+    }
     const updated = currentBom.items.filter((_, idx) => idx !== index);
     const renumbered = updated.map((it, idx) => ({ ...it, item_number: idx + 1 }));
     const hasShortage = renumbered.some((it) => (it.shortage || 0) > 0);
@@ -725,6 +1182,7 @@ export default function BOMPage() {
       size: it.size || "",
       required_quantity: Number(it.required_quantity) || 1,
       unit: it.unit || "NOS",
+      available_stock: Number(it.available_stock) || 0,
       remarks: it.remarks || "",
     }));
 
@@ -750,6 +1208,45 @@ export default function BOMPage() {
     }
     showToast("info", "Line item removed");
   };
+
+  // Resolve the real array index by id (grid rowIndex is unreliable when
+  // the grid is filtered or sorted).
+  const resolveRealIndex = useCallback(
+    (item: BOMItem, fallback: number) => {
+      if (item?.id && currentBom?.items) {
+        const found = currentBom.items.findIndex((it) => it.id === item.id);
+        if (found !== -1) return found;
+      }
+      return fallback;
+    },
+    [currentBom]
+  );
+
+  const handleOpenDeleteConfirm = useCallback(
+    (item: BOMItem, viewIndex: number) => {
+      setDeleteTarget({ item, index: resolveRealIndex(item, viewIndex) });
+    },
+    [resolveRealIndex]
+  );
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    await handleDeleteItem(target.index);
+  }, [deleteTarget, handleDeleteItem]);
+
+  const handleOpenItemLogs = useCallback((item: BOMItem) => {
+    setLogsTarget(item);
+    setSelectedLogView("ITEM");
+    setIsLogsModalOpen(true);
+  }, []);
+
+  const handleOpenAllLogs = useCallback(() => {
+    setLogsTarget(null);
+    setSelectedLogView("ALL");
+    setIsLogsModalOpen(true);
+  }, []);
 
   const defaultColDef = useMemo<ColDef>(
     () => ({
@@ -848,10 +1345,32 @@ export default function BOMPage() {
       {
         headerName: "Available Stock",
         field: "available_stock",
-        width: 125,
-        type: "numericColumn",
-        cellClass: "font-mono text-zinc-300 flex items-center justify-end",
-        valueFormatter: (params) => String(params.value ?? 0),
+        width: 145,
+        headerClass: "text-center",
+        cellRenderer: (params: any) => {
+          const item = params.data;
+          if (!item) return null;
+          const val = item.available_stock ?? 0;
+          const disabled = !isDrawingApproved || currentBom?.status === "Completed";
+          return (
+            <div className="flex items-center justify-center h-full py-1">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                disabled={disabled}
+                value={val}
+                onChange={(e) => {
+                  const num = parseFloat(e.target.value);
+                  handleTableAvailableStockChange(item, isNaN(num) ? 0 : num);
+                }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-20 px-2 py-1 text-center font-mono font-bold text-xs rounded-lg bg-zinc-900 border border-zinc-700/80 text-amber-300 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                title="Edit Available Stock (Admin Override)"
+              />
+            </div>
+          );
+        },
       },
       {
         headerName: "Shortage Qty",
@@ -860,11 +1379,11 @@ export default function BOMPage() {
         type: "numericColumn",
         cellRenderer: (params: any) => {
           const item = params.data;
-          const isShortage = (item?.shortage || 0) > 0 || item?.availability_status === "SHORTAGE";
+          const shortage = Number(item?.shortage) || 0;
           return (
             <div className="flex items-center justify-end h-full">
-              {isShortage ? (
-                <span className="font-mono font-bold text-rose-400">+{item?.shortage}</span>
+              {shortage > 0 ? (
+                <span className="font-mono font-bold text-rose-400">+{shortage}</span>
               ) : (
                 <span className="font-mono font-bold text-emerald-400">0</span>
               )}
@@ -875,23 +1394,38 @@ export default function BOMPage() {
       {
         headerName: "Store Status",
         field: "availability_status",
-        width: 130,
+        width: 150,
         cellClass: "flex items-center justify-center",
         headerClass: "text-center",
         cellRenderer: (params: any) => {
           const item = params.data;
-          const isShortage = (item?.shortage || 0) > 0 || item?.availability_status === "SHORTAGE";
+          const avail = Number(item?.available_stock) || 0;
+          const shortage = Number(item?.shortage) || 0;
+
+          if (shortage > 0) {
+            if (avail > 0) {
+              return (
+                <div className="flex items-center justify-center h-full">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                    PARTIAL ({shortage} SHORT)
+                  </span>
+                </div>
+              );
+            }
+            return (
+              <div className="flex items-center justify-center h-full">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                  SHORTAGE ({item?.required_quantity ?? shortage})
+                </span>
+              </div>
+            );
+          }
+
           return (
             <div className="flex items-center justify-center h-full">
-              {isShortage ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
-                  SHORTAGE
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                  AVAILABLE
-                </span>
-              )}
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                AVAILABLE
+              </span>
             </div>
           );
         },
@@ -906,9 +1440,9 @@ export default function BOMPage() {
       },
       {
         headerName: "Actions",
-        width: 100,
+        width: 90,
         pinned: "right",
-        cellClass: "flex items-center justify-center",
+        cellClass: "flex items-center justify-center overflow-visible",
         headerClass: "text-center",
         sortable: false,
         filter: false,
@@ -917,29 +1451,19 @@ export default function BOMPage() {
           const item = params.data;
           const disabled = !isDrawingApproved || currentBom?.status === "Completed";
           return (
-            <div className="flex items-center justify-center gap-1.5 h-full">
-              <button
-                onClick={() => handleOpenEditItem(item, idx ?? 0)}
-                disabled={disabled}
-                className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-amber-400 disabled:opacity-30 transition-colors"
-                title="Edit Item"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => handleDeleteItem(idx ?? 0)}
-                disabled={disabled}
-                className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-rose-400 disabled:opacity-30 transition-colors"
-                title="Delete Item"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <ItemActionCell
+              item={item}
+              viewIndex={idx ?? 0}
+              disabled={disabled}
+              onEdit={handleOpenEditItem}
+              onDelete={handleOpenDeleteConfirm}
+              onLogs={handleOpenItemLogs}
+            />
           );
         },
       },
     ],
-    [isDrawingApproved, currentBom?.status, handleOpenEditItem, handleDeleteItem]
+    [isDrawingApproved, currentBom?.status, handleOpenEditItem, handleOpenDeleteConfirm, handleOpenItemLogs, handleTableAvailableStockChange]
   );
 
   // Save BOM to Backend
@@ -962,6 +1486,7 @@ export default function BOMPage() {
         size: it.size || "",
         required_quantity: Number(it.required_quantity) || 1,
         unit: it.unit || "NOS",
+        available_stock: Number(it.available_stock) || 0,
         remarks: it.remarks || "",
       }));
 
@@ -991,6 +1516,14 @@ export default function BOMPage() {
         if (typeof window !== "undefined") {
           localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(normalized));
         }
+        recordItemLog({
+          itemId: currentBom?.id || "bom-header",
+          partNumber: currentBom?.bom_number,
+          itemNumber: 0,
+          itemLabel: `BOM #${currentBom?.bom_number || selectedOrder?.order_number || "Draft"}`,
+          action: "UPDATED",
+          details: `Saved BOM draft with ${payloadItems.length} items. Total shortages: ${payloadItems.filter((it: any) => (Number(it.required_quantity) - (Number(it.available_stock) || 0)) > 0).length}.`,
+        });
         showToast("success", "BOM saved successfully!");
       }
     } catch (err: any) {
@@ -1147,7 +1680,7 @@ export default function BOMPage() {
             </div>
             <div>
               <h1 className="text-2xl font-extrabold tracking-tight text-zinc-100 flex items-center gap-2">
-                Module 3: Bill of Materials (BOM) Preparation
+                Bill of Materials (BOM) Preparation
               </h1>
               <div className="flex items-center gap-2 mt-0.5 text-xs text-zinc-400">
                 <span className="inline-flex items-center gap-1 font-medium text-amber-300">
@@ -1182,6 +1715,20 @@ export default function BOMPage() {
           >
             <Download className="w-3.5 h-3.5 text-zinc-400" />
             Export CSV
+          </button>
+
+          <button
+            onClick={handleOpenAllLogs}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/60 text-zinc-200 text-xs font-semibold transition-colors"
+            title="View complete change history for this BOM"
+          >
+            <History className="w-3.5 h-3.5 text-blue-400" />
+            Activity Logs
+            {itemLogs.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-500/20 text-blue-300 font-mono font-bold">
+                {itemLogs.length}
+              </span>
+            )}
           </button>
 
           <button
@@ -1255,6 +1802,42 @@ export default function BOMPage() {
                 BOM preparation is locked until Drawing Status = <strong>Approved</strong>. Line item modifications,
                 saving, and routing to Store are disabled until the Design department completes drawing approval.
               </p>
+              {approvedDrawings.filter((d) => d.sales_order_id !== selectedOrderId).length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  <span className="text-[11px] text-zinc-400 font-semibold">Orders with approved drawings:</span>
+                  {approvedDrawings
+                    .filter((d) => d.sales_order_id !== selectedOrderId)
+                    .slice(0, 3)
+                    .map((d) => {
+                      const orderNo =
+                        salesOrders.find((so) => so.id === d.sales_order_id)?.order_number ||
+                        d.sales_order_number ||
+                        d.drawing_number;
+                      return (
+                        <button
+                          key={d.id}
+                          onClick={() => d.sales_order_id && handleSelectOrder(d.sales_order_id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold transition-colors"
+                        >
+                          Switch to {orderNo} <ArrowRight className="w-3 h-3" />
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+              {drawings.length === 0 && !loading && salesOrders.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  <span className="text-[11px] text-amber-300 font-semibold">
+                    Drawings could not be loaded — the list may be incomplete.
+                  </span>
+                  <button
+                    onClick={() => loadInitialData()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-[11px] font-bold transition-colors"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Retry loading
+                  </button>
+                </div>
+              )}
             </div>
           </div>
           <Link
@@ -1288,29 +1871,6 @@ export default function BOMPage() {
           </div>
         </div>
       </div>
-
-      {/* Shortage Alert Banner (if shortages exist) */}
-      {shortageItems.length > 0 && (
-        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
-            <div>
-              <h4 className="text-xs font-bold text-rose-300">
-                Store Stock Shortage Detected ({shortageItems.length} Items)
-              </h4>
-              <p className="text-[11px] text-zinc-400 mt-0.5">
-                Free warehouse stock is below required manufacturing quantities. Shortages can be bridged via Module 4 Purchase Requisition.
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => setPrCreatedNotice(true)}
-            className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs whitespace-nowrap transition-colors shadow-md shadow-rose-600/30"
-          >
-            {prCreatedNotice ? "✓ PR #PR-2026-0042 Created" : "Push Shortage to Purchase Requisition (PR)"}
-          </button>
-        </div>
-      )}
 
       {/* BOM Items Table Section */}
       <div className="p-6 rounded-2xl bg-zinc-950/80 border border-zinc-800/80 space-y-4 shadow-xl">
@@ -1354,10 +1914,23 @@ export default function BOMPage() {
             <button
               onClick={handleOpenAddItem}
               disabled={!isDrawingApproved || currentBom?.status === "Completed"}
+              title={
+                !isDrawingApproved
+                  ? `Locked — select a sales order with an approved drawing${selectedOrder ? ` (currently: ${selectedOrder.order_number})` : ""}`
+                  : currentBom?.status === "Completed"
+                    ? "BOM is completed — no further edits allowed"
+                    : "Add a new line item"
+              }
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white font-bold text-xs transition-colors shadow-md shadow-amber-600/25"
             >
               <Plus className="w-3.5 h-3.5" /> Add Line Item
             </button>
+            {!isDrawingApproved && (
+              <span className="text-[11px] text-rose-400 font-medium">
+                Locked — needs an approved drawing
+                {selectedOrder ? ` for ${selectedOrder.order_number}` : ""}. See the banner above to switch orders.
+              </span>
+            )}
           </div>
         </div>
 
@@ -1377,11 +1950,43 @@ export default function BOMPage() {
         </div>
       </div>
 
-      {/* ADD / EDIT LINE ITEM MODAL */}
-      <Modal
+      {/* ADD / EDIT LINE ITEM DRAWER (right slide-over with cross button) */}
+      <Drawer
         isOpen={isItemModalOpen}
         onClose={() => setIsItemModalOpen(false)}
         title={editingItemIndex !== null ? `Edit BOM Item #${formItem.item_number}` : "Add BOM Line Item"}
+        description={
+          editingItemIndex !== null
+            ? "Update component specification and quantities"
+            : `New component for ${selectedOrder?.order_number || "sales order"}`
+        }
+        icon={editingItemIndex !== null ? Edit3 : Plus}
+        maxWidth="lg"
+        footer={
+          <>
+            <button
+              onClick={() => setIsItemModalOpen(false)}
+              className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSaveItemModal}
+              disabled={savingItemModal}
+              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-bold text-xs transition-colors shadow-md shadow-amber-600/30 flex items-center gap-2"
+            >
+              {savingItemModal ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Saving...
+                </>
+              ) : editingItemIndex !== null ? (
+                "Update Line Item"
+              ) : (
+                "Add to BOM"
+              )}
+            </button>
+          </>
+        }
       >
         <div className="space-y-4 text-xs">
           {/* Component & Part */}
@@ -1420,18 +2025,33 @@ export default function BOMPage() {
                 {usedMaterialIds.size > 0 ? `, ${usedMaterialIds.size} already in table — hidden` : ""})
               </span>
             </label>
+            <div className="relative mb-2">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                placeholder="Search material by code, name, grade, size..."
+                value={materialSearch}
+                onChange={(e) => setMaterialSearch(e.target.value)}
+                className="w-full pl-8 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700/70 text-zinc-100 text-xs placeholder-zinc-500 focus:outline-none focus:border-amber-500"
+              />
+            </div>
             <select
               value={formItem.material_id || ""}
               onChange={(e) => handleMaterialSelect(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700/70 text-zinc-100 focus:outline-none focus:border-amber-500"
             >
               <option value="">-- Select Master Material --</option>
-              {availableMasterMaterials.map((mat) => (
+              {filteredAvailableMaterials.map((mat) => (
                 <option key={mat.id} value={mat.id}>
                   {mat.code} — {mat.name} {mat.grade ? `(${mat.grade})` : ""}
                 </option>
               ))}
             </select>
+            {filteredAvailableMaterials.length === 0 && availableMasterMaterials.length > 0 && (
+              <p className="mt-1 text-[11px] text-amber-400">
+                No materials match "{materialSearch}". Clear the search to see all {availableMasterMaterials.length} available materials.
+              </p>
+            )}
             {availableMasterMaterials.length === 0 && masterMaterials.length > 0 && (
               <p className="mt-1 text-[11px] text-amber-400">
                 All master materials are already added in the table. Delete an item from the table to make it available again.
@@ -1509,9 +2129,12 @@ export default function BOMPage() {
               <label className="text-zinc-400 font-semibold block mb-1">Available Store Stock</label>
               <input
                 type="number"
-                value={formItem.available_stock || 0}
-                disabled
-                className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 cursor-not-allowed font-mono"
+                min="0"
+                step="any"
+                placeholder="Enter stock on hand..."
+                value={formItem.available_stock ?? 0}
+                onChange={(e) => handleAvailableStockChange(parseFloat(e.target.value) || 0)}
+                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700/70 text-zinc-100 focus:outline-none focus:border-amber-500 font-mono"
               />
             </div>
           </div>
@@ -1553,28 +2176,159 @@ export default function BOMPage() {
             />
           </div>
 
-          {/* Modal Actions */}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
+        </div>
+      </Drawer>
+
+      {/* DELETE LINE ITEM CONFIRMATION POPUP */}
+      <Modal
+        isOpen={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Line Item"
+        description="This action removes the item from the BOM table"
+        maxWidth="md"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="flex items-start gap-3 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300">
+            <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-bold text-white">
+                Delete {deleteTarget ? itemLabelFor(deleteTarget.item) : "this item"}?
+              </p>
+              {deleteTarget && (
+                <>
+                  <p className="text-zinc-400">
+                    Material: <span className="text-zinc-200 font-semibold">{deleteTarget.item.material_name || "—"}</span>
+                    {deleteTarget.item.material_code && (
+                      <span className="font-mono text-zinc-500"> ({deleteTarget.item.material_code})</span>
+                    )}
+                  </p>
+                  <p className="text-zinc-400">
+                    Quantity: <span className="text-zinc-200 font-mono font-semibold">{deleteTarget.item.required_quantity} {deleteTarget.item.unit || "NOS"}</span>
+                  </p>
+                </>
+              )}
+              <p className="text-zinc-500">The item will return to the material dropdown after deletion.</p>
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-1">
             <button
-              onClick={() => setIsItemModalOpen(false)}
-              className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold"
+              onClick={() => setDeleteTarget(null)}
+              className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold text-xs"
             >
               Cancel
             </button>
             <button
-              onClick={handleSaveItemModal}
-              disabled={savingItemModal}
-              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-bold transition-colors shadow-md shadow-amber-600/30 flex items-center gap-2"
+              onClick={handleConfirmDelete}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-colors shadow-md shadow-rose-600/30 flex items-center gap-1.5"
             >
-              {savingItemModal ? (
-                <>
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Saving...
-                </>
-              ) : editingItemIndex !== null ? (
-                "Update Line Item"
-              ) : (
-                "Add to BOM"
-              )}
+              <Trash2 className="w-3.5 h-3.5" /> Delete Item
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* LINE ITEM & BOM ACTIVITY LOGS (with date and time) */}
+      <Modal
+        isOpen={isLogsModalOpen}
+        onClose={() => {
+          setIsLogsModalOpen(false);
+          setLogsTarget(null);
+        }}
+        title={
+          logsTarget && selectedLogView === "ITEM"
+            ? `Activity Logs — ${logsTarget.part_number || `Item #${logsTarget.item_number}`}`
+            : `BOM Activity Logs — ${currentBom?.bom_number || selectedOrder?.order_number || "All Operations"}`
+        }
+        description={
+          logsTarget && selectedLogView === "ITEM"
+            ? itemLabelFor(logsTarget)
+            : "Complete audit history of line items added, updated, stock adjusted, and deleted."
+        }
+        maxWidth="lg"
+      >
+        <div className="space-y-3 text-xs">
+          {/* Tab Filter Switcher */}
+          <div className="flex items-center gap-2 pb-2 border-b border-zinc-800">
+            {logsTarget && (
+              <button
+                type="button"
+                onClick={() => setSelectedLogView("ITEM")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                  selectedLogView === "ITEM"
+                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                    : "bg-zinc-900 text-zinc-400 hover:text-zinc-200 border border-zinc-800"
+                }`}
+              >
+                <Tag className="w-3.5 h-3.5" />
+                This Item ({getDisplayLogsForTarget(logsTarget, itemLogs).length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedLogView("ALL")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                selectedLogView === "ALL" || !logsTarget
+                  ? "bg-blue-500/20 text-blue-300 border border-blue-500/40"
+                  : "bg-zinc-900 text-zinc-400 hover:text-zinc-200 border border-zinc-800"
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              All BOM Activity ({itemLogs.length})
+            </button>
+          </div>
+
+          {/* Logs List */}
+          <div className="max-h-[60vh] overflow-y-auto space-y-2 pr-1">
+            {displayedLogs.length === 0 ? (
+              <div className="p-8 text-center rounded-xl bg-zinc-900/50 border border-zinc-800">
+                <History className="w-8 h-8 text-zinc-600 mx-auto mb-2" />
+                <p className="font-semibold text-zinc-300">No activity recorded yet.</p>
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  Add, update, stock adjustment, and delete actions will appear here with exact timestamp.
+                </p>
+              </div>
+            ) : (
+              displayedLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="p-3.5 rounded-xl bg-zinc-900/80 border border-zinc-800/80 hover:border-zinc-700 transition-all space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
+                        log.action === "ADDED"
+                          ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                          : log.action === "UPDATED"
+                            ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                            : "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                      }`}
+                    >
+                      {log.action}
+                    </span>
+                    <span className="text-[11px] font-mono text-zinc-400 flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-zinc-500" />
+                      {formatDateTime(log.at)}
+                    </span>
+                  </div>
+                  <p className="font-semibold text-zinc-200">{log.itemLabel}</p>
+                  <p className="text-[11px] text-zinc-400 font-mono bg-zinc-950/40 p-2 rounded-lg border border-zinc-800/50">
+                    {log.details}
+                  </p>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="pt-2 border-t border-zinc-800 flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setIsLogsModalOpen(false);
+                setLogsTarget(null);
+              }}
+              className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold text-xs cursor-pointer"
+            >
+              Close
             </button>
           </div>
         </div>

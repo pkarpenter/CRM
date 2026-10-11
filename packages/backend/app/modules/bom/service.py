@@ -258,6 +258,10 @@ class BOMService:
             free_stock, reserved_qty, shortage, status = stock_map.get(
                 it.material_id, (0.0, 0.0, it.required_quantity, "SHORTAGE")
             )
+            if it.available_stock is not None:
+                free_stock = float(it.available_stock)
+                shortage = max(0.0, it.required_quantity - free_stock)
+                status = "AVAILABLE" if shortage == 0 else ("PARTIAL" if free_stock > 0 else "SHORTAGE")
             mat = mats_map.get(it.material_id)
             bom_item = BOMItem(
                 id=str(uuid4()),
@@ -406,10 +410,10 @@ class BOMService:
                 mat = materials_map.get(it.material_id)
                 mat_resp = MaterialResponse.model_validate(mat) if mat else None
                 cached_stock = _STOCK_CACHE.get(it.material_id)
-                free_stock = cached_stock[0] if cached_stock else 0.0
+                free_stock = float(it.available_stock) if it.available_stock is not None else (cached_stock[0] if cached_stock else 0.0)
                 res_qty = cached_stock[1] if cached_stock else 0.0
                 shortage = max(0.0, it.required_quantity - free_stock)
-                status = "AVAILABLE" if shortage == 0 else ("SHORTAGE" if free_stock == 0 else "PARTIAL")
+                status = "AVAILABLE" if shortage == 0 else ("PARTIAL" if free_stock > 0 else "SHORTAGE")
 
                 new_items.append(
                     BOMItemResponse(
