@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Boxes,
   Search,
@@ -34,6 +34,31 @@ import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/utils";
 import { MOCK_STOCK } from "@/lib/mockData";
 import { StockSummary, StoreCheckItem, AuditLog } from "@/types";
+import { AgGridReact } from "ag-grid-react";
+import {
+  AllCommunityModule,
+  ModuleRegistry,
+  ColDef,
+  themeQuartz,
+  colorSchemeDark,
+} from "ag-grid-community";
+
+ModuleRegistry.registerModules([AllCommunityModule]);
+
+const pitchBlackAgTheme = themeQuartz.withPart(colorSchemeDark).withParams({
+  backgroundColor: "#09090b",
+  foregroundColor: "#f4f4f5",
+  headerBackgroundColor: "#121215",
+  headerTextColor: "#a1a1aa",
+  borderColor: "#27272a",
+  rowBorder: true,
+  borderRadius: 12,
+  accentColor: "#f59e0b",
+  headerFontSize: 12,
+  fontSize: 12,
+  rowHeight: 58,
+  headerHeight: 42,
+});
 
 interface DemoOrder {
   id: string;
@@ -92,44 +117,79 @@ const DEFAULT_STORE_CHECK_ITEMS: Record<string, StoreCheckItem[]> = {
     {
       id: "sci-101-1",
       store_check_id: "sc-101",
+      order_id: "so-101",
+      order_number: "SO-2026-0042",
+      customer_name: "Reliance Petrochem Ltd",
+      bom_id: "bom-101",
+      bom_number: "BOM-SO-2026-0042",
       bom_item_id: "bi-1",
+      item_number: 1,
       material_id: "mat-01",
       material_code: "PL-SA516-25",
       material_name: "Steel Plate SA516 Gr 70 (25mm Thk)",
+      component_description: "Steel Plate SA516 Gr 70 (25mm Thk)",
+      part_number: "PL-SA516-25",
+      size: "25mm Thk",
+      grade: "SA516 Gr 70",
+      unit: "MT",
       required_quantity: 8.5,
-      available_stock: 14.2,
+      available_stock: 5.7,
       reserved_stock: 0,
-      free_stock: 14.2,
-      shortage_quantity: 0.0,
-      availability_status: "AVAILABLE",
-      remarks: "100% Stock on hand in Bay 2",
+      free_stock: 5.7,
+      shortage_quantity: 2.8,
+      availability_status: "PARTIALLY_AVAILABLE",
+      purchase_requirement_item_id: "PR-SO-2026-0042-ITEM-1",
+      remarks: "PR created for shortage quantity: 2.8 (Partial shortage portion only)",
     },
     {
       id: "sci-101-2",
       store_check_id: "sc-101",
+      order_id: "so-101",
+      order_number: "SO-2026-0042",
+      customer_name: "Reliance Petrochem Ltd",
+      bom_id: "bom-101",
+      bom_number: "BOM-SO-2026-0042",
       bom_item_id: "bi-2",
+      item_number: 2,
       material_id: "mat-02",
       material_code: "FL-ANSI-150-12",
       material_name: "ANSI 150# 12-inch WNRF Flange A105",
+      component_description: "ANSI 150# 12-inch WNRF Flange A105",
+      part_number: "FL-ANSI-150-12",
+      size: '12" Class 150',
+      grade: "A105",
+      unit: "NOS",
       required_quantity: 4.0,
-      available_stock: 1.0,
+      available_stock: 0.0,
       reserved_stock: 0,
-      free_stock: 1.0,
-      shortage_quantity: 3.0,
-      availability_status: "PARTIALLY_AVAILABLE",
-      remarks: "1 unit on hand, Shortage of 3 units requires PR",
+      free_stock: 0.0,
+      shortage_quantity: 4.0,
+      availability_status: "NOT_AVAILABLE",
+      purchase_requirement_item_id: "PR-SO-2026-0042-ITEM-2",
+      remarks: "PR created for shortage quantity: 4 (Full shortage)",
     },
     {
       id: "sci-101-3",
       store_check_id: "sc-101",
+      order_id: "so-101",
+      order_number: "SO-2026-0042",
+      customer_name: "Reliance Petrochem Ltd",
+      bom_id: "bom-101",
+      bom_number: "BOM-SO-2026-0042",
       bom_item_id: "bi-3",
+      item_number: 3,
       material_id: "mat-03",
       material_code: "WLD-E7018-40",
       material_name: "E7018 Welding Electrodes 4.0mm",
+      component_description: "E7018 Welding Electrodes 4.0mm",
+      part_number: "WLD-E7018-40",
+      size: "4.0mm Dia",
+      grade: "E7018",
+      unit: "KG",
       required_quantity: 120.0,
-      available_stock: 450.0,
+      available_stock: 330.0,
       reserved_stock: 0,
-      free_stock: 450.0,
+      free_stock: 330.0,
       shortage_quantity: 0.0,
       availability_status: "AVAILABLE",
       remarks: "Consumable rack A-04",
@@ -137,16 +197,27 @@ const DEFAULT_STORE_CHECK_ITEMS: Record<string, StoreCheckItem[]> = {
     {
       id: "sci-101-4",
       store_check_id: "sc-101",
+      order_id: "so-101",
+      order_number: "SO-2026-0042",
+      customer_name: "Reliance Petrochem Ltd",
+      bom_id: "bom-101",
+      bom_number: "BOM-SO-2026-0042",
       bom_item_id: "bi-4",
+      item_number: 4,
       material_id: "mat-04",
       material_code: "GSK-SPWD-12",
       material_name: 'Spiral Wound Gasket 12" Class 150 SS316/Graphite',
+      component_description: 'Spiral Wound Gasket 12" Class 150 SS316/Graphite',
+      part_number: "GSK-SPWD-12",
+      size: '12" Class 150',
+      grade: "SS316/Graphite",
+      unit: "NOS",
       required_quantity: 4.0,
-      available_stock: 0.0,
+      available_stock: 5.0,
       reserved_stock: 0,
-      free_stock: 0.0,
-      shortage_quantity: 4.0,
-      availability_status: "NOT_AVAILABLE",
+      free_stock: 5.0,
+      shortage_quantity: 0.0,
+      availability_status: "AVAILABLE",
       remarks: "Zero stock in store. Immediate PR needed.",
     },
   ],
@@ -154,10 +225,21 @@ const DEFAULT_STORE_CHECK_ITEMS: Record<string, StoreCheckItem[]> = {
     {
       id: "sci-102-1",
       store_check_id: "sc-102",
+      order_id: "so-102",
+      order_number: "SO-2026-0043",
+      customer_name: "Larsen & Toubro Heavy Eng",
+      bom_id: "bom-102",
+      bom_number: "BOM-SO-2026-0043",
       bom_item_id: "bi-102-1",
+      item_number: 1,
       material_id: "mat-05",
       material_code: "PL-SS304L-16",
       material_name: "Stainless Steel Plate SS304L (16mm Thk)",
+      component_description: "Stainless Steel Plate SS304L (16mm Thk)",
+      part_number: "PL-SS304L-16",
+      size: "16mm Thk",
+      grade: "SS304L",
+      unit: "MT",
       required_quantity: 6.0,
       available_stock: 2.0,
       reserved_stock: 0,
@@ -169,10 +251,21 @@ const DEFAULT_STORE_CHECK_ITEMS: Record<string, StoreCheckItem[]> = {
     {
       id: "sci-102-2",
       store_check_id: "sc-102",
+      order_id: "so-102",
+      order_number: "SO-2026-0043",
+      customer_name: "Larsen & Toubro Heavy Eng",
+      bom_id: "bom-102",
+      bom_number: "BOM-SO-2026-0043",
       bom_item_id: "bi-102-2",
+      item_number: 2,
       material_id: "mat-06",
       material_code: "NOZ-SS304L-4",
       material_name: 'Forged Nozzle Neck SS304L 4" Sch 40',
+      component_description: 'Forged Nozzle Neck SS304L 4" Sch 40',
+      part_number: "NOZ-SS304L-4",
+      size: '4" Sch 40',
+      grade: "SS304L",
+      unit: "NOS",
       required_quantity: 2.0,
       available_stock: 0.0,
       reserved_stock: 0,
@@ -186,10 +279,21 @@ const DEFAULT_STORE_CHECK_ITEMS: Record<string, StoreCheckItem[]> = {
     {
       id: "sci-103-1",
       store_check_id: "sc-103",
+      order_id: "so-103",
+      order_number: "SO-2026-0044",
+      customer_name: "Bharat Heavy Electricals Ltd",
+      bom_id: "bom-103",
+      bom_number: "BOM-SO-2026-0044",
       bom_item_id: "bi-103-1",
+      item_number: 1,
       material_id: "mat-01",
       material_code: "PL-SA516-25",
       material_name: "Steel Plate SA516 Gr 70 (25mm Thk)",
+      component_description: "Steel Plate SA516 Gr 70 (25mm Thk)",
+      part_number: "PL-SA516-25",
+      size: "25mm Thk",
+      grade: "SA516 Gr 70",
+      unit: "MT",
       required_quantity: 3.0,
       available_stock: 14.2,
       reserved_stock: 3.0,
@@ -202,10 +306,21 @@ const DEFAULT_STORE_CHECK_ITEMS: Record<string, StoreCheckItem[]> = {
     {
       id: "sci-103-2",
       store_check_id: "sc-103",
+      order_id: "so-103",
+      order_number: "SO-2026-0044",
+      customer_name: "Bharat Heavy Electricals Ltd",
+      bom_id: "bom-103",
+      bom_number: "BOM-SO-2026-0044",
       bom_item_id: "bi-103-2",
+      item_number: 2,
       material_id: "mat-03",
       material_code: "WLD-E7018-40",
       material_name: "E7018 Welding Electrodes 4.0mm",
+      component_description: "E7018 Welding Electrodes 4.0mm",
+      part_number: "WLD-E7018-40",
+      size: "4.0mm Dia",
+      grade: "E7018",
+      unit: "KG",
       required_quantity: 50.0,
       available_stock: 450.0,
       reserved_stock: 50.0,
@@ -276,12 +391,17 @@ export default function InventoryPage() {
   const [activeTab, setActiveTab] = useState<"store-check" | "stock-ledger" | "reservations" | "audit-trail">("store-check");
   const [orders, setOrders] = useState<DemoOrder[]>(DEFAULT_DEMO_ORDERS);
   const [selectedOrderId, setSelectedOrderId] = useState<string>("so-101");
+  const [selectedOrderFilter, setSelectedOrderFilter] = useState<string>("ALL");
+  const [availabilityFilter, setAvailabilityFilter] = useState<string>("ALL");
+  const [storeTableSearch, setStoreTableSearch] = useState<string>("");
+  const [customStockInputs, setCustomStockInputs] = useState<Record<string, boolean>>({});
   const [storeCheckMap, setStoreCheckMap] = useState<Record<string, StoreCheckItem[]>>(DEFAULT_STORE_CHECK_ITEMS);
   const [stock, setStock] = useState<StockSummary[]>(MOCK_STOCK);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(DEFAULT_AUDIT_LOGS);
   const [search, setSearch] = useState("");
   const [orderSearch, setOrderSearch] = useState("");
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
+  const gridRef = useRef<AgGridReact<StoreCheckItem>>(null);
 
   // Audit trail filtering
   const [auditActionFilter, setAuditActionFilter] = useState<string>("ALL");
@@ -344,7 +464,7 @@ export default function InventoryPage() {
     });
   };
 
-  // Load persistence from localStorage
+  // Load persistence from localStorage + discover approved BOMs
   useEffect(() => {
     try {
       const cachedOrders = localStorage.getItem("crm_store_orders_cache");
@@ -362,6 +482,91 @@ export default function InventoryPage() {
       const cachedLogs = localStorage.getItem("crm_store_audit_logs_cache");
       if (cachedLogs) {
         setAuditLogs(JSON.parse(cachedLogs));
+      }
+
+      // Discover any real BOMs created/approved in /bom
+      const discoveredOrders: DemoOrder[] = [];
+      const discoveredChecks: Record<string, StoreCheckItem[]> = {};
+
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith("crm_bom_") && !key.includes("selected") && !key.includes("logs") && !key.includes("recent")) {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            try {
+              const bom = JSON.parse(raw);
+              const isApproved =
+                bom.status === "Approved" ||
+                bom.status === "Completed" ||
+                (Array.isArray(bom.items) && bom.items.some((it: any) => it.status === "Approved"));
+
+              if (isApproved && bom.sales_order_id && Array.isArray(bom.items) && bom.items.length > 0) {
+                const soId = bom.sales_order_id;
+                const soNum = bom.sales_order_number || bom.bom_number?.replace("BOM-", "") || `SO-${soId.substring(0, 8)}`;
+                const mappedOrder: DemoOrder = {
+                  id: soId,
+                  order_number: soNum,
+                  customer_name: bom.customer_name || "Industrial Client",
+                  product_description: bom.product_description || `Manufacturing Order ${soNum}`,
+                  bom_id: bom.id || `bom-${soId}`,
+                  bom_number: bom.bom_number || `BOM-${soNum}`,
+                  drawing_number: bom.drawing_number || `DWG-${soNum}`,
+                  drawing_status: "Approved",
+                  status: "STORE_CHECK",
+                  target_date: bom.target_date || new Date().toISOString().split("T")[0],
+                };
+                discoveredOrders.push(mappedOrder);
+
+                const mappedItems: StoreCheckItem[] = bom.items
+                  .filter((it: any) => it.status === "Approved" || bom.status === "Approved" || bom.status === "Completed")
+                  .map((it: any, idx: number) => {
+                    const reqQty = Number(it.quantity) || 1;
+                    const avail = Number(it.available_stock) || 0;
+                    const shortage = Math.max(0, reqQty - avail);
+                    return {
+                      id: it.id || `bi-${soId}-${idx}`,
+                      store_check_id: `sc-${soId}`,
+                      order_id: soId,
+                      order_number: soNum,
+                      customer_name: mappedOrder.customer_name,
+                      bom_id: mappedOrder.bom_id,
+                      bom_number: mappedOrder.bom_number,
+                      bom_item_id: it.id,
+                      item_number: it.item_number || idx + 1,
+                      material_id: it.material_id || `mat-${idx}`,
+                      material_code: it.material_code || it.part_number,
+                      material_name: it.material_name || it.component_description || "Component",
+                      component_description: it.component_description || it.description || it.material_name,
+                      part_number: it.part_number || it.material_code,
+                      size: it.size || "—",
+                      grade: it.grade || "Standard",
+                      unit: it.unit || "NOS",
+                      required_quantity: reqQty,
+                      available_stock: avail,
+                      reserved_stock: 0,
+                      free_stock: avail,
+                      shortage_quantity: shortage,
+                      availability_status: shortage === 0 ? "AVAILABLE" : avail > 0 ? "PARTIALLY_AVAILABLE" : "NOT_AVAILABLE",
+                      remarks: it.remarks || "",
+                    };
+                  });
+
+                if (mappedItems.length > 0) {
+                  discoveredChecks[soId] = mappedItems;
+                }
+              }
+            } catch {}
+          }
+        }
+      }
+
+      if (discoveredOrders.length > 0) {
+        setOrders((prev) => {
+          const existingIds = new Set(prev.map((o) => o.id));
+          const fresh = discoveredOrders.filter((o) => !existingIds.has(o.id));
+          return [...prev, ...fresh];
+        });
+        setStoreCheckMap((prev) => ({ ...prev, ...discoveredChecks }));
       }
     } catch {
       // fallback to initial defaults
@@ -401,13 +606,103 @@ export default function InventoryPage() {
     }
   };
 
+  // Only Approved BOM orders
+  const approvedOrders = useMemo(() => {
+    return orders.filter((o) => {
+      return (
+        o.status === "STORE_CHECK" ||
+        o.status === "MATERIAL_READY" ||
+        o.status === "PURCHASE_PENDING" ||
+        o.status === "Approved" ||
+        o.drawing_status === "Approved"
+      );
+    });
+  }, [orders]);
+
   const selectedOrder = useMemo(() => {
+    if (selectedOrderFilter !== "ALL") {
+      const found = orders.find((o) => o.id === selectedOrderFilter);
+      if (found) return found;
+    }
     return orders.find((o) => o.id === selectedOrderId) || orders[0];
-  }, [orders, selectedOrderId]);
+  }, [orders, selectedOrderId, selectedOrderFilter]);
 
   const currentItems = useMemo(() => {
     return storeCheckMap[selectedOrder?.id] || [];
   }, [storeCheckMap, selectedOrder]);
+
+  // All items across all approved BOMs
+  const allApprovedStoreItems = useMemo(() => {
+    const list: StoreCheckItem[] = [];
+    approvedOrders.forEach((order) => {
+      const items = storeCheckMap[order.id] || [];
+      items.forEach((item, idx) => {
+        list.push({
+          ...item,
+          order_id: order.id,
+          order_number: order.order_number,
+          customer_name: order.customer_name,
+          bom_id: order.bom_id,
+          bom_number: order.bom_number,
+          item_number: item.item_number || idx + 1,
+        });
+      });
+    });
+    list.sort((a, b) => {
+      if (a.order_number !== b.order_number) {
+        return (a.order_number || "").localeCompare(b.order_number || "");
+      }
+      return Number(a.item_number || 0) - Number(b.item_number || 0);
+    });
+    return list;
+  }, [approvedOrders, storeCheckMap]);
+
+  // Filtered store items for unified table
+  const filteredStoreItems = useMemo(() => {
+    return allApprovedStoreItems.filter((item) => {
+      if (selectedOrderFilter !== "ALL" && item.order_id !== selectedOrderFilter) {
+        return false;
+      }
+      if (availabilityFilter !== "ALL") {
+        if (availabilityFilter === "SHORTAGE") {
+          if (item.availability_status === "AVAILABLE") return false;
+        } else if (item.availability_status !== availabilityFilter) {
+          return false;
+        }
+      }
+      if (storeTableSearch.trim()) {
+        const q = storeTableSearch.toLowerCase();
+        const matchOrder = item.order_number?.toLowerCase().includes(q);
+        const matchBom = item.bom_number?.toLowerCase().includes(q);
+        const matchCustomer = item.customer_name?.toLowerCase().includes(q);
+        const matchDesc = (item.component_description || item.material_name || "").toLowerCase().includes(q);
+        const matchCode = (item.material_code || item.part_number || "").toLowerCase().includes(q);
+        const matchGrade = item.grade?.toLowerCase().includes(q);
+        const matchSize = item.size?.toLowerCase().includes(q);
+        if (!matchOrder && !matchBom && !matchCustomer && !matchDesc && !matchCode && !matchGrade && !matchSize) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [allApprovedStoreItems, selectedOrderFilter, availabilityFilter, storeTableSearch]);
+
+  // KPI Statistics across approved orders
+  const storeKpiStats = useMemo(() => {
+    const totalItems = allApprovedStoreItems.length;
+    const availableItems = allApprovedStoreItems.filter((i) => i.availability_status === "AVAILABLE").length;
+    const partialItems = allApprovedStoreItems.filter((i) => i.availability_status === "PARTIALLY_AVAILABLE").length;
+    const notAvailableItems = allApprovedStoreItems.filter((i) => i.availability_status === "NOT_AVAILABLE").length;
+    const totalShortages = allApprovedStoreItems.reduce((acc, i) => acc + (i.shortage_quantity || 0), 0);
+    return {
+      totalOrders: approvedOrders.length,
+      totalItems,
+      availableItems,
+      partialItems,
+      notAvailableItems,
+      totalShortages: Number(totalShortages.toFixed(2)),
+    };
+  }, [allApprovedStoreItems, approvedOrders]);
 
   // Statistics for selected order
   const stats = useMemo(() => {
@@ -430,6 +725,121 @@ export default function InventoryPage() {
     };
   }, [currentItems]);
 
+  // Live Inline Stock Adjustment
+  const handleUpdateItemStock = (targetItem: StoreCheckItem, newStock: number) => {
+    const orderId = targetItem.order_id || selectedOrderId;
+    const req = targetItem.required_quantity;
+    const shortage = Math.max(0, req - newStock);
+    let status: "AVAILABLE" | "PARTIALLY_AVAILABLE" | "NOT_AVAILABLE" = "AVAILABLE";
+    if (shortage > 0) {
+      status = newStock === 0 ? "NOT_AVAILABLE" : "PARTIALLY_AVAILABLE";
+    }
+
+    const currentList = storeCheckMap[orderId] || [];
+    const updated = currentList.map((it) => {
+      if (it.id === targetItem.id) {
+        return {
+          ...it,
+          available_stock: newStock,
+          free_stock: newStock,
+          shortage_quantity: shortage,
+          availability_status: status,
+        };
+      }
+      return it;
+    });
+
+    const nextMap = { ...storeCheckMap, [orderId]: updated };
+    setStoreCheckMap(nextMap);
+    saveState(orders, nextMap);
+  };
+
+  // Single Item Stock Reservation
+  const handleItemReserveSingle = (targetItem: StoreCheckItem) => {
+    const orderId = targetItem.order_id || selectedOrderId;
+    const order = orders.find((o) => o.id === orderId);
+    const orderNum = targetItem.order_number || order?.order_number || "SO-ORDER";
+    const reserveQty = targetItem.availability_status === "AVAILABLE" ? targetItem.required_quantity : targetItem.free_stock;
+    if (reserveQty <= 0) return;
+
+    const reservationId = `RES-${orderNum}-${targetItem.material_code || targetItem.id}`;
+    let newStock = [...stock];
+    newStock = newStock.map((s) => {
+      if (s.material_id === targetItem.material_id || s.material_code === targetItem.material_code) {
+        const newReserved = s.reserved + reserveQty;
+        return {
+          ...s,
+          reserved: newReserved,
+          available: Math.max(0, s.on_hand - newReserved),
+        };
+      }
+      return s;
+    });
+    setStock(newStock);
+
+    const currentList = storeCheckMap[orderId] || [];
+    const updated = currentList.map((it) => {
+      if (it.id === targetItem.id) {
+        return {
+          ...it,
+          reservation_id: reservationId,
+          reserved_stock: reserveQty,
+          remarks: `Reserved ${reserveQty} units against ${orderNum}`,
+        };
+      }
+      return it;
+    });
+
+    const nextMap = { ...storeCheckMap, [orderId]: updated };
+    setStoreCheckMap(nextMap);
+    saveState(orders, nextMap, newStock);
+
+    addAuditLog({
+      user_id: "usr-store-head",
+      entity_type: "material_reservations",
+      entity_id: reservationId,
+      action: "RESERVE",
+      details: `Locked & reserved ${reserveQty} units of ${targetItem.material_name} against ${orderNum}.`,
+    });
+
+    showToast("success", `Reserved ${reserveQty} units of ${targetItem.material_name} against ${orderNum}!`);
+  };
+
+  // Single Item Purchase Requirement Creation
+  const handleItemCreatePRSingle = (targetItem: StoreCheckItem) => {
+    const orderId = targetItem.order_id || selectedOrderId;
+    const order = orders.find((o) => o.id === orderId);
+    const orderNum = targetItem.order_number || order?.order_number || "SO-ORDER";
+    const prNumber = `PR-STORE-${orderNum.replace("SO-", "")}`;
+    const prItemId = `${prNumber}-ITEM-${targetItem.item_number || targetItem.id}`;
+
+    const currentList = storeCheckMap[orderId] || [];
+    const updated = currentList.map((it) => {
+      if (it.id === targetItem.id) {
+        return {
+          ...it,
+          purchase_requirement_item_id: prItemId,
+          remarks: `PR created for shortage quantity: ${targetItem.shortage_quantity}`,
+        };
+      }
+      return it;
+    });
+
+    const nextMap = { ...storeCheckMap, [orderId]: updated };
+    setStoreCheckMap(nextMap);
+    saveState(orders, nextMap);
+
+    addAuditLog({
+      user_id: "usr-store-head",
+      entity_type: "purchase_requirements",
+      entity_id: prNumber,
+      action: "CREATE",
+      details: `Created Purchase Requirement ${prNumber} for shortage of ${targetItem.shortage_quantity} units of ${targetItem.material_name}.`,
+    });
+
+    showToast("success", `Purchase Requirement ${prNumber} generated for ${targetItem.material_name}!`);
+  };
+
   // Filtered audit logs
   const filteredAuditLogs = useMemo(() => {
     return auditLogs.filter((log) => {
@@ -447,51 +857,49 @@ export default function InventoryPage() {
 
   // 1. CREATE: Handle Real-time Store Availability Check
   const handleRunStoreCheck = async () => {
-    if (!selectedOrder) return;
     setLoadingAction("check");
     try {
-      try {
-        await api.post(`/inventory/store-check/${selectedOrder.bom_id}`);
-      } catch {
-        // Backend fallback handles mock smoothly
-      }
+      let recheckedCount = 0;
+      const updatedMap = { ...storeCheckMap };
 
-      // Recompute shortages locally based on current stock
-      const updated = currentItems.map((item) => {
-        const mat = stock.find((s) => s.material_id === item.material_id);
-        const freeStock = mat ? mat.available : item.free_stock;
-        const req = item.required_quantity;
-        const shortage = Math.max(0, req - freeStock);
-        let status: "AVAILABLE" | "PARTIALLY_AVAILABLE" | "NOT_AVAILABLE" = "AVAILABLE";
+      approvedOrders.forEach((ord) => {
+        if (selectedOrderFilter !== "ALL" && ord.id !== selectedOrderFilter) return;
+        const items = updatedMap[ord.id] || [];
+        const updatedItems = items.map((item) => {
+          recheckedCount++;
+          const mat = stock.find((s) => s.material_id === item.material_id || s.material_code === item.material_code);
+          const freeStock = mat ? mat.available : item.free_stock;
+          const req = item.required_quantity;
+          const shortage = Math.max(0, req - freeStock);
+          let status: "AVAILABLE" | "PARTIALLY_AVAILABLE" | "NOT_AVAILABLE" = "AVAILABLE";
 
-        if (shortage > 0) {
-          status = freeStock === 0 ? "NOT_AVAILABLE" : "PARTIALLY_AVAILABLE";
-        }
+          if (shortage > 0) {
+            status = freeStock === 0 ? "NOT_AVAILABLE" : "PARTIALLY_AVAILABLE";
+          }
 
-        return {
-          ...item,
-          free_stock: freeStock,
-          shortage_quantity: shortage,
-          availability_status: status,
-        };
+          return {
+            ...item,
+            available_stock: freeStock,
+            free_stock: freeStock,
+            shortage_quantity: shortage,
+            availability_status: status,
+          };
+        });
+        updatedMap[ord.id] = updatedItems;
       });
 
-      const nextChecks = { ...storeCheckMap, [selectedOrder.id]: updated };
-      setStoreCheckMap(nextChecks);
-      saveState(orders, nextChecks);
+      setStoreCheckMap(updatedMap);
+      saveState(orders, updatedMap);
 
       addAuditLog({
         user_id: "usr-store-head",
         entity_type: "store_checks",
-        entity_id: selectedOrder.bom_id,
+        entity_id: selectedOrderFilter === "ALL" ? "ALL_APPROVED_BOMS" : selectedOrderFilter,
         action: "CREATE",
-        details: `Real-time Stock Availability evaluated for ${selectedOrder.order_number}: ${stats.available} Available, ${stats.partial} Partial, ${stats.notAvailable} Shortages.`,
+        details: `Real-time Stock Availability evaluated across ${recheckedCount} components against warehouse stock ledger.`,
       });
 
-      showToast(
-        "info",
-        `Material Availability Check completed: ${stats.available} Available, ${stats.partial} Partially Available, ${stats.notAvailable} Shortages.`
-      );
+      showToast("info", `Real-time Stock Check evaluated ${recheckedCount} components against current stock ledger!`);
     } finally {
       setLoadingAction(null);
     }
@@ -499,59 +907,64 @@ export default function InventoryPage() {
 
   // 2. CREATE / RESERVE: Handle Stock Reservation against Sales Order
   const handleReserveAvailable = async () => {
-    if (!selectedOrder) return;
     setLoadingAction("reserve");
     try {
       let reservedCount = 0;
       let newStock = [...stock];
+      const updatedMap = { ...storeCheckMap };
 
-      const updated = currentItems.map((item) => {
-        if (item.availability_status === "AVAILABLE" || item.availability_status === "PARTIALLY_AVAILABLE") {
-          const reserveQty = item.availability_status === "AVAILABLE" ? item.required_quantity : item.free_stock;
-          if (reserveQty > 0 && !item.reservation_id) {
-            reservedCount++;
-            const reservationId = `RES-${selectedOrder.order_number}-${item.material_code}`;
+      approvedOrders.forEach((ord) => {
+        if (selectedOrderFilter !== "ALL" && ord.id !== selectedOrderFilter) return;
+        const items = updatedMap[ord.id] || [];
+        const updatedItems = items.map((item) => {
+          if (
+            (item.availability_status === "AVAILABLE" || item.availability_status === "PARTIALLY_AVAILABLE") &&
+            item.free_stock > 0 &&
+            !item.reservation_id
+          ) {
+            const reserveQty = item.availability_status === "AVAILABLE" ? item.required_quantity : item.free_stock;
+            if (reserveQty > 0) {
+              reservedCount++;
+              const reservationId = `RES-${ord.order_number}-${item.material_code || item.id}`;
 
-            newStock = newStock.map((s) => {
-              if (s.material_id === item.material_id) {
-                const newReserved = s.reserved + reserveQty;
-                return {
-                  ...s,
-                  reserved: newReserved,
-                  available: Math.max(0, s.on_hand - newReserved),
-                };
-              }
-              return s;
-            });
+              newStock = newStock.map((s) => {
+                if (s.material_id === item.material_id || s.material_code === item.material_code) {
+                  const newReserved = s.reserved + reserveQty;
+                  return {
+                    ...s,
+                    reserved: newReserved,
+                    available: Math.max(0, s.on_hand - newReserved),
+                  };
+                }
+                return s;
+              });
 
-            return {
-              ...item,
-              reservation_id: reservationId,
-              reserved_stock: reserveQty,
-              remarks: `Reserved ${reserveQty} units against ${selectedOrder.order_number}`,
-            };
+              return {
+                ...item,
+                reservation_id: reservationId,
+                reserved_stock: reserveQty,
+                remarks: `Reserved ${reserveQty} units against ${ord.order_number}`,
+              };
+            }
           }
-        }
-        return item;
+          return item;
+        });
+        updatedMap[ord.id] = updatedItems;
       });
 
       setStock(newStock);
-      const nextChecks = { ...storeCheckMap, [selectedOrder.id]: updated };
-      setStoreCheckMap(nextChecks);
-      saveState(orders, nextChecks, newStock);
+      setStoreCheckMap(updatedMap);
+      saveState(orders, updatedMap, newStock);
 
       addAuditLog({
         user_id: "usr-store-head",
         entity_type: "material_reservations",
-        entity_id: `RES-${selectedOrder.order_number}`,
+        entity_id: "BULK_RESERVE",
         action: "RESERVE",
-        details: `Locked & reserved ${reservedCount} materials against ${selectedOrder.order_number}. Deducted from Free Stock.`,
+        details: `Locked & reserved ${reservedCount} available materials across approved orders.`,
       });
 
-      showToast(
-        "success",
-        `Successfully locked and reserved ${reservedCount} available materials against ${selectedOrder.order_number}. Free available stock updated!`
-      );
+      showToast("success", `Successfully locked & reserved ${reservedCount} items against approved sales orders!`);
     } finally {
       setLoadingAction(null);
     }
@@ -559,42 +972,50 @@ export default function InventoryPage() {
 
   // 3. CREATE: Handle Automatic Purchase Requirement Creation for Shortages
   const handleCreatePR = async () => {
-    if (!selectedOrder) return;
     setLoadingAction("pr");
     try {
-      const prNumber = `PR-STORE-${selectedOrder.order_number.replace("SO-", "")}`;
       let createdPrCount = 0;
+      const updatedMap = { ...storeCheckMap };
+      let updatedOrders = [...orders];
 
-      const updated = currentItems.map((item) => {
-        if ((item.availability_status === "NOT_AVAILABLE" || item.availability_status === "PARTIALLY_AVAILABLE") && item.shortage_quantity > 0) {
-          createdPrCount++;
-          return {
-            ...item,
-            purchase_requirement_item_id: `${prNumber}-ITEM-${item.item_number || item.id}`,
-            remarks: `PR created for shortage quantity: ${item.shortage_quantity} (${item.availability_status === "PARTIALLY_AVAILABLE" ? "Partial shortage portion only" : "Full shortage"})`,
-          };
-        }
-        return item;
+      approvedOrders.forEach((ord) => {
+        if (selectedOrderFilter !== "ALL" && ord.id !== selectedOrderFilter) return;
+        const items = updatedMap[ord.id] || [];
+        const prNumber = `PR-STORE-${ord.order_number.replace("SO-", "")}`;
+        const updatedItems = items.map((item) => {
+          if (
+            (item.availability_status === "NOT_AVAILABLE" || item.availability_status === "PARTIALLY_AVAILABLE") &&
+            item.shortage_quantity > 0 &&
+            !item.purchase_requirement_item_id
+          ) {
+            createdPrCount++;
+            return {
+              ...item,
+              purchase_requirement_item_id: `${prNumber}-ITEM-${item.item_number || item.id}`,
+              remarks: `PR created for shortage quantity: ${item.shortage_quantity}`,
+            };
+          }
+          return item;
+        });
+        updatedMap[ord.id] = updatedItems;
+        updatedOrders = updatedOrders.map((o) => (o.id === ord.id ? { ...o, status: "PURCHASE_PENDING" } : o));
       });
 
-      const updatedOrders = orders.map((o) => (o.id === selectedOrder.id ? { ...o, status: "PURCHASE_PENDING" } : o));
-
       setOrders(updatedOrders);
-      const nextChecks = { ...storeCheckMap, [selectedOrder.id]: updated };
-      setStoreCheckMap(nextChecks);
-      saveState(updatedOrders, nextChecks);
+      setStoreCheckMap(updatedMap);
+      saveState(updatedOrders, updatedMap);
 
       addAuditLog({
         user_id: "usr-store-head",
         entity_type: "purchase_requirements",
-        entity_id: prNumber,
+        entity_id: "BULK_PR",
         action: "CREATE",
-        details: `Auto-generated Purchase Requirement ${prNumber} for ${createdPrCount} shortage items against ${selectedOrder.order_number}.`,
+        details: `Auto-generated Purchase Requirements for ${createdPrCount} shortage items. Routed to Purchase Department.`,
       });
 
       showToast(
         "success",
-        `Purchase Requirement ${prNumber} auto-created for ${createdPrCount} shortage items! Routed to Purchase Department.`
+        `Purchase Requirements auto-created for ${createdPrCount} shortage items! Routed to Purchase Department.`
       );
     } finally {
       setLoadingAction(null);
@@ -603,27 +1024,29 @@ export default function InventoryPage() {
 
   // 4. UPDATE / STATUS_CHANGE: Move to Production Planning
   const handleMoveToPlanning = async () => {
-    if (!selectedOrder) return;
     setLoadingAction("planning");
     try {
-      const updatedOrders = orders.map((o) => (o.id === selectedOrder.id ? { ...o, status: "MATERIAL_READY" } : o));
+      const targetOrder = selectedOrderFilter !== "ALL" ? orders.find((o) => o.id === selectedOrderFilter) : orders[0];
+      if (!targetOrder) return;
+
+      const updatedOrders = orders.map((o) => (o.id === targetOrder.id ? { ...o, status: "MATERIAL_READY" } : o));
       setOrders(updatedOrders);
       saveState(updatedOrders, storeCheckMap);
 
       addAuditLog({
         user_id: "usr-store-head",
         entity_type: "store_checks",
-        entity_id: selectedOrder.id,
+        entity_id: targetOrder.id,
         action: "STATUS_CHANGE",
         field_name: "status",
-        old_value: selectedOrder.status,
+        old_value: targetOrder.status,
         new_value: "MATERIAL_READY",
-        details: `100% material ready. Transferred order ${selectedOrder.order_number} to Production Planning with 1-day SLA.`,
+        details: `100% material ready. Transferred order ${targetOrder.order_number} to Production Planning with 1-day SLA.`,
       });
 
       showToast(
         "success",
-        `Order ${selectedOrder.order_number} has 100% materials ready. Automatically sent to Production Planning with 1-day SLA!`
+        `Order ${targetOrder.order_number} has 100% materials ready. Automatically sent to Production Planning with 1-day SLA!`
       );
     } finally {
       setLoadingAction(null);
@@ -640,33 +1063,40 @@ export default function InventoryPage() {
 
   const handleSaveEditItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingItem || !selectedOrder) return;
+    if (!editingItem) return;
     const oldRemarks = editingItem.remarks || "";
     const oldStatus = editingItem.availability_status;
+    const targetOrderId = editingItem.order_id || selectedOrder?.id;
 
     try {
-      await api.put(`/inventory/store-check/${selectedOrder.id}/items/${editingItem.id}`, {
-        remarks: editRemarks,
-        availability_status: editAvailabilityStatus,
-      });
-    } catch {
-      // Offline fallback
+      const targetCheckId = editingItem.store_check_id || targetOrderId;
+      if (targetCheckId && editingItem.id) {
+        await api.put(`/inventory/store-check/${targetCheckId}/items/${editingItem.id}`, {
+          remarks: editRemarks,
+          availability_status: editAvailabilityStatus,
+        });
+      }
+    } catch (err) {
+      console.warn("Backend update fallback:", err);
     }
 
-    const updated = currentItems.map((item) => {
-      if (item.id === editingItem.id) {
-        return {
-          ...item,
-          remarks: editRemarks,
-          availability_status: editAvailabilityStatus as any,
-        };
-      }
-      return item;
-    });
+    if (targetOrderId) {
+      const currentList = storeCheckMap[targetOrderId] || [];
+      const updated = currentList.map((item) => {
+        if (item.id === editingItem.id) {
+          return {
+            ...item,
+            remarks: editRemarks,
+            availability_status: editAvailabilityStatus as any,
+          };
+        }
+        return item;
+      });
 
-    const nextChecks = { ...storeCheckMap, [selectedOrder.id]: updated };
-    setStoreCheckMap(nextChecks);
-    saveState(orders, nextChecks);
+      const nextChecks = { ...storeCheckMap, [targetOrderId]: updated };
+      setStoreCheckMap(nextChecks);
+      saveState(orders, nextChecks);
+    }
 
     addAuditLog({
       user_id: "usr-store-head",
@@ -855,6 +1285,393 @@ export default function InventoryPage() {
       s.material_name.toLowerCase().includes(search.toLowerCase())
   );
 
+  const storeColDefs = useMemo<ColDef<StoreCheckItem>[]>(() => {
+    return [
+      {
+        headerName: "Item #",
+        field: "item_number",
+        width: 85,
+        pinned: "left",
+        cellClass: "flex items-center justify-center font-mono font-bold text-amber-400 text-xs",
+      },
+      {
+        headerName: "Order & BOM Ref (Unique Name)",
+        width: 230,
+        field: "order_number",
+        cellRenderer: (params: any) => {
+          const item = params.data as StoreCheckItem;
+          if (!item) return null;
+          return (
+            <div className="flex flex-col justify-center h-full py-0.5 leading-tight">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-mono font-bold text-sky-400 text-xs">{item.order_number}</span>
+                <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                  BOM Approved
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-300 font-medium truncate max-w-[200px]" title={item.customer_name}>
+                {item.customer_name}
+              </div>
+              <div className="text-[10px] text-slate-400 font-mono flex items-center gap-1">
+                <span>Ref:</span>
+                <span className="text-slate-300 font-semibold">{item.bom_number}</span>
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Component & Part #",
+        width: 220,
+        field: "component_description",
+        cellRenderer: (params: any) => {
+          const item = params.data as StoreCheckItem;
+          if (!item) return null;
+          return (
+            <div className="flex flex-col justify-center h-full py-0.5 leading-tight">
+              <span className="font-semibold text-slate-100 text-xs truncate" title={item.component_description || item.material_name}>
+                {item.component_description || item.material_name || "—"}
+              </span>
+              <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-400 font-mono">
+                <span className="text-slate-500">Part:</span>
+                <span className="text-amber-400 font-medium">{item.part_number || "—"}</span>
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Size",
+        field: "size",
+        width: 120,
+        cellRenderer: (params: any) => {
+          const item = params.data as StoreCheckItem;
+          if (!item || !item.size || item.size === "—") return <span className="text-slate-600">—</span>;
+          return (
+            <div className="flex items-center h-full">
+              <span className="px-2 py-0.5 rounded-md bg-slate-950 text-slate-300 border border-slate-800 text-[11px] font-mono">
+                {item.size}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Material & Grade",
+        width: 170,
+        field: "material_name",
+        cellRenderer: (params: any) => {
+          const item = params.data as StoreCheckItem;
+          if (!item) return null;
+          return (
+            <div className="flex flex-col justify-center h-full py-0.5 leading-tight">
+              <span className="font-medium text-slate-200 text-xs truncate" title={item.material_name}>
+                {item.material_name}
+              </span>
+              <div className="flex items-center gap-1 text-[10px] text-slate-400 font-mono">
+                <span className="text-slate-500">Grade:</span>
+                <span className="text-slate-300 font-semibold">{item.grade || "Standard"}</span>
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Req. Qty",
+        field: "required_quantity",
+        width: 105,
+        cellClass: "flex items-center justify-end font-mono font-extrabold text-slate-100 text-xs",
+      },
+      {
+        headerName: "Unit",
+        field: "unit",
+        width: 85,
+        cellRenderer: (params: any) => {
+          const item = params.data as StoreCheckItem;
+          return (
+            <div className="flex items-center justify-center h-full">
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-900 border border-slate-800 text-slate-400">
+                {item?.unit || "NOS"}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Available Stock",
+        width: 220,
+        field: "free_stock",
+        cellRenderer: (params: any) => {
+          const item = params.data as StoreCheckItem;
+          if (!item) return null;
+          const isCustom = customStockInputs[item.id];
+
+          if (isCustom) {
+            return (
+              <div className="flex items-center justify-end gap-1.5 h-full">
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  defaultValue={item.free_stock}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const val = parseFloat((e.target as HTMLInputElement).value);
+                      handleUpdateItemStock(item, isNaN(val) ? 0 : val);
+                      setCustomStockInputs((prev) => ({ ...prev, [item.id]: false }));
+                    } else if (e.key === "Escape") {
+                      setCustomStockInputs((prev) => ({ ...prev, [item.id]: false }));
+                    }
+                  }}
+                  id={`stock-input-${item.id}`}
+                  className="w-20 px-2 py-1 text-right font-mono font-bold bg-slate-950 border border-amber-500 rounded-lg text-amber-300 text-xs focus:outline-none"
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = document.getElementById(`stock-input-${item.id}`) as HTMLInputElement;
+                    const val = el ? parseFloat(el.value) : item.free_stock;
+                    handleUpdateItemStock(item, isNaN(val) ? 0 : val);
+                    setCustomStockInputs((prev) => ({ ...prev, [item.id]: false }));
+                  }}
+                  className="p-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white transition-colors"
+                  title="Save custom stock value"
+                >
+                  <Check className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomStockInputs((prev) => ({ ...prev, [item.id]: false }))}
+                  className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
+                  title="Cancel custom edit"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            );
+          }
+
+          const presets = [
+            0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 5.7, 6, 7, 8, 8.5, 9, 10,
+            12, 14.2, 15, 20, 25, 30, 40, 50, 75, 100, 120, 150, 200,
+            250, 300, 330, 400, 450, 500, 1000
+          ];
+          const halfReq = Number((item.required_quantity * 0.5).toFixed(1));
+          const allNumbers = Array.from(
+            new Set([
+              0,
+              Number(item.free_stock || 0),
+              Number(item.required_quantity || 0),
+              halfReq,
+              ...presets,
+            ])
+          )
+            .filter((n) => typeof n === "number" && !isNaN(n) && n >= 0)
+            .sort((a, b) => a - b);
+
+          return (
+            <div className="flex items-center justify-end gap-1.5 h-full">
+              <select
+                value={item.free_stock}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "CUSTOM") {
+                    setCustomStockInputs((prev) => ({ ...prev, [item.id]: true }));
+                  } else {
+                    handleUpdateItemStock(item, parseFloat(val) || 0);
+                  }
+                }}
+                className="px-2.5 py-1 text-right font-mono font-bold bg-slate-950 border border-slate-700 hover:border-amber-500/70 focus:border-amber-500 rounded-xl text-slate-100 text-xs focus:outline-none transition-colors cursor-pointer shadow-sm min-w-[130px]"
+                title="Select available stock from dropdown (in numerical order)"
+              >
+                {allNumbers.map((qty) => {
+                  const isCurrent = qty === item.free_stock;
+                  const isFullReq = qty === item.required_quantity && item.required_quantity > 0;
+                  const isHalfReq = qty === halfReq && halfReq > 0 && halfReq !== item.required_quantity;
+                  const isZero = qty === 0;
+
+                  const labels: string[] = [];
+                  if (isCurrent) labels.push("Current");
+                  if (isZero) labels.push("Zero Stock");
+                  if (isFullReq) labels.push("100% Full Req");
+                  if (isHalfReq) labels.push("50% Partial");
+
+                  const displayText = labels.length > 0 ? `${qty} (${labels.join(" • ")})` : `${qty}`;
+                  return (
+                    <option key={qty} value={qty} className="bg-slate-900 text-slate-200">
+                      {displayText}
+                    </option>
+                  );
+                })}
+                <option value="CUSTOM" className="bg-slate-900 text-sky-300 font-semibold border-t border-slate-700">
+                  ✏️ Type Custom Number...
+                </option>
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setCustomStockInputs((prev) => ({ ...prev, [item.id]: true }))}
+                className="p-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-400 hover:text-amber-400 hover:border-amber-500/50 transition-colors"
+                title="Type custom numeric stock value"
+              >
+                <Edit3 className="w-3 h-3" />
+              </button>
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Shortage Qty",
+        field: "shortage_quantity",
+        width: 125,
+        cellRenderer: (params: any) => {
+          const item = params.data as StoreCheckItem;
+          if (!item) return null;
+          return (
+            <div className="flex items-center justify-end h-full font-mono font-black">
+              {item.shortage_quantity > 0 ? (
+                <span className="text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded-lg border border-rose-500/30 whitespace-nowrap">
+                  {item.shortage_quantity} Short
+                </span>
+              ) : (
+                <span className="text-emerald-400 whitespace-nowrap">0.0 (None)</span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Store Status",
+        field: "availability_status",
+        width: 155,
+        cellRenderer: (params: any) => {
+          const item = params.data as StoreCheckItem;
+          if (!item) return null;
+          const isAvail = item.availability_status === "AVAILABLE";
+          const isPart = item.availability_status === "PARTIALLY_AVAILABLE";
+          return (
+            <div className="flex items-center justify-center h-full">
+              {isAvail && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                  <CheckCircle className="w-3 h-3 text-emerald-400" />
+                  Available
+                </span>
+              )}
+              {isPart && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  <AlertTriangle className="w-3 h-3 text-amber-400" />
+                  Partially Available
+                </span>
+              )}
+              {!isAvail && !isPart && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                  <XCircle className="w-3 h-3 text-rose-400" />
+                  Not Available
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Reservation / PR Status",
+        width: 165,
+        cellRenderer: (params: any) => {
+          const item = params.data as StoreCheckItem;
+          if (!item) return null;
+          return (
+            <div className="flex items-center justify-center h-full">
+              {item.reservation_id ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-950/60 text-emerald-300 border border-emerald-700/50 font-mono text-[10px]">
+                  <Lock className="w-2.5 h-2.5 text-emerald-400" />
+                  {item.reservation_id}
+                </span>
+              ) : item.purchase_requirement_item_id ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-950/60 text-rose-300 border border-rose-700/50 font-mono text-[10px]">
+                  <FileText className="w-2.5 h-2.5 text-rose-400" />
+                  PR Generated
+                </span>
+              ) : (
+                <span className="text-slate-500 italic text-[11px]">Pending action</span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "Actions",
+        width: 150,
+        pinned: "right",
+        cellRenderer: (params: any) => {
+          const item = params.data as StoreCheckItem;
+          if (!item) return null;
+          return (
+            <div className="flex items-center justify-center gap-1.5 h-full">
+              {!item.reservation_id && item.free_stock > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleItemReserveSingle(item)}
+                  title={`Reserve available ${item.free_stock} units for ${item.order_number}`}
+                  className="p-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 transition-colors"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {!item.purchase_requirement_item_id && item.shortage_quantity > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleItemCreatePRSingle(item)}
+                  title={`Create PR for shortage of ${item.shortage_quantity} units`}
+                  className="p-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleOpenEditItem(item)}
+                title="Edit Inspection Notes / Override"
+                className="p-1.5 rounded-lg border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white transition-colors"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
+
+              {item.reservation_id && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleOpenUnreserve(
+                      item.reservation_id!,
+                      item.material_code || "",
+                      item.material_name || "",
+                      item.reserved_stock || item.required_quantity,
+                      item.order_number || selectedOrder.order_number
+                    )
+                  }
+                  title="Unreserve / Cancel Stock Lock"
+                  className="p-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 transition-colors"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          );
+        },
+      },
+    ];
+  }, [
+    customStockInputs,
+    selectedOrder,
+    handleItemReserveSingle,
+    handleItemCreatePRSingle,
+    handleOpenEditItem,
+    handleOpenUnreserve,
+    handleUpdateItemStock,
+  ]);
+
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
       {/* Toast Notification */}
@@ -964,377 +1781,187 @@ export default function InventoryPage() {
         </button>
       </div>
 
-      {/* TAB 1: Material Availability & Store Check */}
+      {/* TAB 1: Material Availability & Store Check (Unified Table - Only Approved BOMs) */}
       {activeTab === "store-check" && (
-        <div className="space-y-6">
-          {/* Business Rules Callout Banner */}
-          <div className="p-4 rounded-2xl bg-amber-500/5 border border-amber-500/20 text-xs text-amber-200/90 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 font-bold text-amber-400">
-                <Info className="w-4 h-4" />
-                <span>Module 4 Standard Operating Procedure (SOP)</span>
+        <div className="space-y-5">
+          {/* Top KPI Summary Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-4 rounded-2xl bg-slate-900/70 border border-slate-800 shadow-lg">
+              <div className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Approved BOMs Queue</div>
+              <div className="text-xl font-black text-slate-100 mt-1 flex items-baseline gap-2">
+                <span>{storeKpiStats.totalOrders} Orders</span>
+                <span className="text-[11px] text-emerald-400 font-medium">✓ BOM Approved</span>
               </div>
-              <ul className="list-disc list-inside space-y-0.5 text-[11px] text-amber-300/80">
-                <li>
-                  <strong>Item-by-Item Availability:</strong> Required Quantity – Free Available Stock = Shortage Quantity.
-                </li>
-                <li>
-                  <strong>Lock Stock:</strong> Reserved quantity is deducted from Free Available Stock so it cannot be
-                  allocated to another Sales Order.
-                </li>
-                <li>
-                  <strong>Partial Shortages:</strong> Partially Available items auto-create Purchase Requirements for the shortage portion only.
-                </li>
-                <li>
-                  <strong>Move to Planning:</strong> Order moves to Production Planning only when 100% items are available (or received via Purchase).
-                </li>
-                <li>
-                  <strong>Audit Trail (CRUD):</strong> All actions (Create check, Edit remarks, Cancel/Delete check, Reserve, PR creation) are logged with user and timestamps.
-                </li>
-              </ul>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-900/70 border border-slate-800 shadow-lg">
+              <div className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Total Store Items</div>
+              <div className="text-xl font-black text-slate-100 mt-1 flex items-baseline gap-2">
+                <span>{storeKpiStats.totalItems} Items</span>
+                <span className="text-[11px] text-slate-400 font-medium">BOM Components</span>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-900/70 border border-emerald-900/40 shadow-lg">
+              <div className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider flex items-center gap-1.5">
+                <CheckCircle className="w-3 h-3 text-emerald-400" />
+                100% Ready in Store
+              </div>
+              <div className="text-xl font-black text-emerald-300 mt-1 flex items-baseline gap-2">
+                <span>{storeKpiStats.availableItems} Items</span>
+                <span className="text-[11px] text-emerald-500 font-medium">Allocatable</span>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-900/70 border border-rose-900/40 shadow-lg">
+              <div className="text-[10px] uppercase font-bold text-rose-400 tracking-wider flex items-center gap-1.5">
+                <AlertTriangle className="w-3 h-3 text-rose-400" />
+                Warehouse Shortages
+              </div>
+              <div className="text-xl font-black text-rose-300 mt-1 flex items-baseline gap-2">
+                <span>{storeKpiStats.partialItems + storeKpiStats.notAvailableItems} Items</span>
+                <span className="text-[11px] text-rose-400 font-medium font-mono">
+                  ({storeKpiStats.totalShortages} qty short)
+                </span>
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-            {/* Orders Queue (Left Sidebar) */}
-            <div className="lg:col-span-1 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-amber-400" />
-                  Approved BOM Queue ({filteredOrders.length})
-                </h3>
+          {/* Action Toolbar & Filters */}
+          <div className="p-4 rounded-2xl bg-slate-900/70 border border-slate-800 shadow-lg flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
+              {/* Order Filter Dropdown */}
+              <div className="relative">
+                <select
+                  value={selectedOrderFilter}
+                  onChange={(e) => setSelectedOrderFilter(e.target.value)}
+                  className="bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
+                  title="Filter by approved Sales Order / BOM"
+                >
+                  <option value="ALL">All Approved BOMs ({approvedOrders.length} Orders)</option>
+                  {approvedOrders.map((ord) => (
+                    <option key={ord.id} value={ord.id}>
+                      {ord.order_number} • {ord.customer_name} ({ord.bom_number})
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              <div className="relative">
+              {/* Status Filter Dropdown */}
+              <select
+                value={availabilityFilter}
+                onChange={(e) => setAvailabilityFilter(e.target.value)}
+                className="bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
+              >
+                <option value="ALL">All Store Statuses</option>
+                <option value="AVAILABLE">✓ Available (100% In Stock)</option>
+                <option value="PARTIALLY_AVAILABLE">⚠️ Partially Available</option>
+                <option value="NOT_AVAILABLE">✕ Not Available</option>
+                <option value="SHORTAGE">🔴 Any Shortages Only</option>
+              </select>
+
+              {/* Table Search Input */}
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
                 <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  placeholder="Filter order or customer..."
-                  value={orderSearch}
-                  onChange={(e) => setOrderSearch(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                  placeholder="Search item, order #, BOM #, size, grade..."
+                  value={storeTableSearch}
+                  onChange={(e) => setStoreTableSearch(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500"
                 />
-              </div>
-
-              <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
-                {filteredOrders.map((ord) => {
-                  const isSelected = ord.id === selectedOrderId;
-                  return (
-                    <button
-                      key={ord.id}
-                      onClick={() => setSelectedOrderId(ord.id)}
-                      className={`w-full text-left p-3.5 rounded-2xl border transition-all ${
-                        isSelected
-                          ? "bg-slate-900 border-amber-500/50 shadow-lg shadow-amber-500/10 ring-1 ring-amber-500/30"
-                          : "bg-slate-950/60 border-slate-800/80 hover:bg-slate-900/60 hover:border-slate-700"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="font-mono font-bold text-xs text-slate-200">{ord.order_number}</span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            ord.status === "MATERIAL_READY"
-                              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                              : ord.status === "PURCHASE_PENDING"
-                              ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
-                              : ord.status === "CANCELLED"
-                              ? "bg-slate-700/40 text-slate-400 border border-slate-600/40"
-                              : "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                          }`}
-                        >
-                          {ord.status.replace("_", " ")}
-                        </span>
-                      </div>
-
-                      <div className="text-[11px] font-semibold text-slate-300 truncate">{ord.customer_name}</div>
-                      <div className="text-[10px] text-slate-400 mt-1 truncate">{ord.bom_number}</div>
-
-                      <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[10px] text-slate-400">
-                        <span className="flex items-center gap-1 font-mono text-slate-400">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                          BOM Approved
-                        </span>
-                        <span className="flex items-center gap-1 text-slate-400">
-                          <Calendar className="w-3 h-3 text-slate-500" />
-                          {ord.target_date}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
               </div>
             </div>
 
-            {/* Store Inspection & Actions (Right Main Panel) */}
-            <div className="lg:col-span-3 space-y-5">
-              {/* Selected Order Summary Card */}
-              <div className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800 shadow-xl space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 text-xs text-slate-400 mb-1">
-                      <span className="font-mono font-bold text-amber-400 text-sm">{selectedOrder.order_number}</span>
-                      <span>•</span>
-                      <span>{selectedOrder.customer_name}</span>
-                    </div>
-                    <h2 className="text-sm font-bold text-slate-100">{selectedOrder.product_description}</h2>
-                    <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px] text-slate-400 font-mono">
-                      <span>BOM: {selectedOrder.bom_number}</span>
-                      <span>•</span>
-                      <span>Drawing: {selectedOrder.drawing_number}</span>
-                    </div>
-                  </div>
+            {/* Quick Bulk Action Buttons */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleRunStoreCheck}
+                disabled={loadingAction === "check"}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all border border-slate-700 disabled:opacity-50"
+                title="Re-evaluate available stock against warehouse ledger"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingAction === "check" ? "animate-spin" : ""}`} />
+                Run Stock Check
+              </button>
 
-                  {/* Overall Status Badge & Cancel Action */}
-                  <div className="flex flex-col sm:items-end gap-2">
-                    <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Store Check Status</span>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-extrabold uppercase tracking-wider border ${
-                          selectedOrder.status === "MATERIAL_READY"
-                            ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                            : selectedOrder.status === "PURCHASE_PENDING"
-                            ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
-                            : selectedOrder.status === "CANCELLED"
-                            ? "bg-slate-700/40 text-slate-400 border-slate-600/40"
-                            : "bg-amber-500/20 text-amber-300 border-amber-500/40"
-                        }`}
-                      >
-                        {selectedOrder.status === "MATERIAL_READY" && <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />}
-                        {selectedOrder.status === "PURCHASE_PENDING" && <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />}
-                        {selectedOrder.status === "STORE_CHECK" && <Clock className="w-3.5 h-3.5 text-amber-400" />}
-                        {selectedOrder.status === "CANCELLED" && <XCircle className="w-3.5 h-3.5 text-slate-400" />}
-                        {selectedOrder.status.replace("_", " ")}
-                      </span>
+              <button
+                onClick={handleReserveAvailable}
+                disabled={loadingAction === "reserve" || storeKpiStats.availableItems === 0}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-all shadow-lg shadow-amber-600/20 disabled:opacity-40"
+                title="Lock and reserve available free stock"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                Reserve Available Stock
+              </button>
 
-                      {selectedOrder.status !== "CANCELLED" && (
-                        <button
-                          onClick={() => setCancelCheckModalOpen(true)}
-                          title="Cancel/Delete Store Check Inspection"
-                          className="p-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 hover:border-rose-500/50 transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
+              {storeKpiStats.totalShortages > 0 && (
+                <button
+                  onClick={handleCreatePR}
+                  disabled={loadingAction === "pr"}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold transition-all shadow-lg shadow-rose-600/30 border border-rose-400/30 disabled:opacity-50"
+                  title="Auto-create PR for all shortages"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  Create PR for Shortages ({storeKpiStats.totalShortages} qty)
+                </button>
+              )}
 
-                {/* KPI Metrics */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-800/80">
-                  <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800">
-                    <div className="text-[10px] uppercase font-bold text-slate-500">BOM Line Items</div>
-                    <div className="text-lg font-black text-slate-100 mt-0.5">{stats.total} Items</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-950/60 border border-emerald-900/40">
-                    <div className="text-[10px] uppercase font-bold text-emerald-400 flex items-center gap-1">
-                      <CheckCircle className="w-3 h-3 text-emerald-400" />
-                      100% Available
-                    </div>
-                    <div className="text-lg font-black text-emerald-300 mt-0.5">{stats.available} Items</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-950/60 border border-amber-900/40">
-                    <div className="text-[10px] uppercase font-bold text-amber-400 flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3 text-amber-400" />
-                      Partially Available
-                    </div>
-                    <div className="text-lg font-black text-amber-300 mt-0.5">{stats.partial} Items</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-950/60 border border-rose-900/40">
-                    <div className="text-[10px] uppercase font-bold text-rose-400 flex items-center gap-1">
-                      <XCircle className="w-3 h-3 text-rose-400" />
-                      Not Available (Shortage)
-                    </div>
-                    <div className="text-lg font-black text-rose-300 mt-0.5">{stats.notAvailable} Items</div>
-                  </div>
-                </div>
+              <button
+                onClick={handleMoveToPlanning}
+                disabled={loadingAction === "planning" || storeKpiStats.totalShortages > 0}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                  storeKpiStats.totalShortages === 0 && storeKpiStats.totalItems > 0
+                    ? "bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 border border-emerald-400/30 cursor-pointer"
+                    : "bg-slate-800/80 text-slate-500 border border-slate-800 cursor-not-allowed opacity-60"
+                }`}
+                title={
+                  storeKpiStats.totalShortages === 0
+                    ? "Order has 100% material ready — Send to Planning"
+                    : "Resolve shortages before moving to Planning"
+                }
+              >
+                <Send className="w-3.5 h-3.5" />
+                Move to Production Planning
+              </button>
+            </div>
+          </div>
+
+          {/* Full-Width Unified Store Material Availability Table */}
+          <div className="rounded-2xl bg-slate-900/70 border border-slate-800 overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/60 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-200 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-amber-400" />
+                  Store Material Availability Table (Approved BOMs Only)
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                  {filteredStoreItems.length} Components Listed
+                </span>
               </div>
-
-              {/* Action Buttons Toolbar */}
-              <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleRunStoreCheck}
-                    disabled={loadingAction === "check" || selectedOrder.status === "CANCELLED"}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all border border-slate-700 disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${loadingAction === "check" ? "animate-spin" : ""}`} />
-                    Run Real-Time Stock Check
-                  </button>
-
-                  <button
-                    onClick={handleReserveAvailable}
-                    disabled={
-                      loadingAction === "reserve" ||
-                      (stats.available === 0 && stats.partial === 0) ||
-                      selectedOrder.status === "CANCELLED"
-                    }
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-all shadow-lg shadow-amber-600/20 disabled:opacity-40"
-                  >
-                    <Lock className="w-3.5 h-3.5" />
-                    Reserve Available Stock
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {stats.totalShortageQty > 0 && selectedOrder.status !== "CANCELLED" && (
-                    <button
-                      onClick={handleCreatePR}
-                      disabled={loadingAction === "pr"}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold transition-all shadow-lg shadow-rose-600/30 border border-rose-400/30"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      Create PR for Shortages ({stats.totalShortageQty} qty)
-                    </button>
-                  )}
-
-                  <button
-                    onClick={handleMoveToPlanning}
-                    disabled={loadingAction === "planning" || !stats.isAllAvailable || selectedOrder.status === "CANCELLED"}
-                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
-                      stats.isAllAvailable && selectedOrder.status !== "CANCELLED"
-                        ? "bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 border border-emerald-400/30 cursor-pointer"
-                        : "bg-slate-800/80 text-slate-500 border border-slate-800 cursor-not-allowed opacity-60"
-                    }`}
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    Move to Production Planning
-                  </button>
-                </div>
+              <div className="text-[11px] text-slate-400 font-mono">
+                Formula: <span className="text-amber-300">Shortage Qty = Required Qty – Free Available Stock</span>
               </div>
+            </div>
 
-              {/* BOM Items Material Availability Table */}
-              <div className="rounded-2xl bg-slate-900/60 border border-slate-800 overflow-hidden shadow-xl">
-                <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/40 flex items-center justify-between">
-                  <div>
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
-                      BOM Line Items Availability Inspector
-                    </h3>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Formula: Required Quantity – Free Available Stock = Shortage Quantity
-                    </p>
-                  </div>
-                  <span className="text-xs font-mono text-slate-400">{currentItems.length} Components Listed</span>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[11px]">
-                        <th className="py-3 px-4">Item #</th>
-                        <th className="py-3 px-4">Component & Material Spec</th>
-                        <th className="py-3 px-4 text-right">Required Qty</th>
-                        <th className="py-3 px-4 text-right">Free Available Stock</th>
-                        <th className="py-3 px-4 text-right">Shortage Qty</th>
-                        <th className="py-3 px-4 text-center">Availability Status</th>
-                        <th className="py-3 px-4 text-center">Reservation / PR Status</th>
-                        <th className="py-3 px-4 text-center">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60 text-slate-200">
-                      {currentItems.map((item, idx) => {
-                        const isAvail = item.availability_status === "AVAILABLE";
-                        const isPart = item.availability_status === "PARTIALLY_AVAILABLE";
-                        const isNot = item.availability_status === "NOT_AVAILABLE";
-
-                        return (
-                          <tr key={item.id || idx} className="hover:bg-slate-800/30 transition-colors">
-                            <td className="py-3.5 px-4 font-mono font-bold text-slate-400">
-                              #{item.item_number || idx + 1}
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <div className="font-semibold text-slate-100">{item.material_name}</div>
-                              <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                                Code: {item.material_code}
-                              </div>
-                              {item.remarks && (
-                                <div className="text-[10px] text-slate-500 italic mt-0.5">{item.remarks}</div>
-                              )}
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-100">
-                              {item.required_quantity}
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-mono font-medium text-slate-300">
-                              {item.free_stock}
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-mono font-black">
-                              {item.shortage_quantity > 0 ? (
-                                <span className="text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded-lg border border-rose-500/20">
-                                  {item.shortage_quantity} Short
-                                </span>
-                              ) : (
-                                <span className="text-emerald-400">0.0 (None)</span>
-                              )}
-                            </td>
-                            <td className="py-3.5 px-4 text-center">
-                              {isAvail && (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                                  <CheckCircle className="w-3 h-3 text-emerald-400" />
-                                  Available
-                                </span>
-                              )}
-                              {isPart && (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                                  <AlertTriangle className="w-3 h-3 text-amber-400" />
-                                  Partially Available
-                                </span>
-                              )}
-                              {isNot && (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                                  <XCircle className="w-3 h-3 text-rose-400" />
-                                  Not Available
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3.5 px-4 text-center text-[11px]">
-                              {item.reservation_id ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-950/60 text-emerald-300 border border-emerald-700/50 font-mono text-[10px]">
-                                  <Lock className="w-2.5 h-2.5 text-emerald-400" />
-                                  {item.reservation_id}
-                                </span>
-                              ) : item.purchase_requirement_item_id ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-950/60 text-rose-300 border border-rose-700/50 font-mono text-[10px]">
-                                  <FileText className="w-2.5 h-2.5 text-rose-400" />
-                                  PR Generated
-                                </span>
-                              ) : (
-                                <span className="text-slate-500 italic text-[11px]">Pending action</span>
-                              )}
-                            </td>
-                            <td className="py-3.5 px-4 text-center">
-                              <div className="flex items-center justify-center gap-1.5">
-                                <button
-                                  onClick={() => handleOpenEditItem(item)}
-                                  title="Edit Inspection Notes / Override"
-                                  className="p-1.5 rounded-lg border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white transition-colors"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                                {item.reservation_id && (
-                                  <button
-                                    onClick={() =>
-                                      handleOpenUnreserve(
-                                        item.reservation_id!,
-                                        item.material_code || "",
-                                        item.material_name || "",
-                                        item.reserved_stock || item.required_quantity,
-                                        selectedOrder.order_number
-                                      )
-                                    }
-                                    title="Unreserve / Cancel Stock Lock"
-                                    className="p-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 transition-colors"
-                                  >
-                                    <Unlock className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+            <div className="w-full h-[640px]">
+              <AgGridReact<StoreCheckItem>
+                ref={gridRef}
+                rowData={filteredStoreItems}
+                columnDefs={storeColDefs}
+                theme={pitchBlackAgTheme}
+                pagination={true}
+                paginationPageSize={20}
+                paginationPageSizeSelector={[10, 20, 50, 100]}
+                animateRows={true}
+                defaultColDef={{
+                  sortable: true,
+                  filter: true,
+                  resizable: true,
+                }}
+                quickFilterText={storeTableSearch}
+                overlayNoRowsTemplate="<span>No approved BOM items match your filter criteria</span>"
+              />
             </div>
           </div>
         </div>

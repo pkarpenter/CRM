@@ -218,6 +218,7 @@ export interface BOMItem {
   reserved_stock?: number;
   shortage?: number;
   availability_status?: "AVAILABLE" | "PARTIAL" | "SHORTAGE" | "NOT_AVAILABLE" | string;
+  status?: "Pending" | "In Preparation" | "Approved" | "Rejected" | string;
   remarks?: string;
   unit_cost?: number;
   total_cost?: number;
@@ -336,12 +337,22 @@ export interface ControlTowerData {
 
 export interface StoreCheckItem {
   id: string;
-  store_check_id: string;
-  bom_item_id: string;
-  item_number?: number;
-  material_id: string;
+  store_check_id?: string;
+  bom_item_id?: string;
+  item_number?: number | string;
+  order_id?: string;
+  order_number?: string;
+  customer_name?: string;
+  bom_id?: string;
+  bom_number?: string;
+  material_id?: string;
   material_code?: string;
   material_name?: string;
+  component_description?: string;
+  part_number?: string;
+  size?: string;
+  grade?: string;
+  unit?: string;
   required_quantity: number;
   available_stock: number;
   reserved_stock: number;
@@ -420,10 +431,12 @@ export interface MaterialShortageItem {
   id: string; // Requirement item ID
   pr_id: string;
   pr_number: string;
-  sales_order_id: string;
-  sales_order_number: string;
+  sales_order_id?: string | null;
+  sales_order_number?: string | null;
   customer_id?: string | null;
   customer_name?: string | null;
+  is_manual?: boolean;
+  order_type?: string;
   material_id: string;
   material_code?: string | null;
   material_name?: string | null;
@@ -487,9 +500,11 @@ export interface PurchaseRequirement {
   id: string;
   pr_number?: string;
   sequence_number: number;
-  sales_order_id: string;
+  sales_order_id?: string | null;
   sales_order_number?: string;
   customer_name?: string;
+  is_manual?: boolean;
+  order_type?: string;
   bom_header_id?: string | null;
   store_check_id?: string | null;
   status: string;

@@ -14,6 +14,7 @@ from app.core.config import get_settings
 from app.core.database import create_all_tables, engine
 from app.core.logging import setup_logging
 from app.core.middleware import setup_middleware
+import app.core.models  # Register all models for SQLAlchemy relationship string resolution
 
 settings = get_settings()
 setup_logging()
@@ -33,8 +34,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             async with engine.connect() as conn:
                 await conn.execute(text("SELECT 1"))
 
-        # Pre-warm 3 parallel connections to eliminate the 3.5s WAN SSL handshake on first requests
-        await asyncio.gather(*[_warm_conn() for _ in range(3)], return_exceptions=True)
+        # Pre-warm 8 parallel connections to eliminate WAN SSL handshakes on initial requests
+        await asyncio.gather(*[_warm_conn() for _ in range(8)], return_exceptions=True)
 
         print("\n\033[1;32m✔ Connected to the database (Pool warmed up)\033[0m\n", flush=True)
         logger.info("database_connected", message="✔ Connected to the database (Pool warmed up)")

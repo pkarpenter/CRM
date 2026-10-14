@@ -341,9 +341,13 @@ async def test_rejected_material_reopens_requirement(client: AsyncClient):
     item_id = pr_data["items"][0]["id"]
     pr_id = pr_data["id"]
 
-    # Progress item through lifecycle to QC/Inspection Pending
-    await client.put(f"/api/v1/purchase/requirements/items/{item_id}/status", json={"status": "Material Received"})
-    await client.put(f"/api/v1/purchase/requirements/items/{item_id}/status", json={"status": "QC/Inspection Pending"})
+    # Verify that missing remarks fails with 422 Unprocessable Entity
+    fail_res = await client.put(f"/api/v1/purchase/requirements/items/{item_id}/status", json={"status": "Material Received"})
+    assert fail_res.status_code == 422
+
+    # Progress item through lifecycle to QC/Inspection Pending with mandatory remarks
+    await client.put(f"/api/v1/purchase/requirements/items/{item_id}/status", json={"status": "Material Received", "remarks": "Goods arrived at unloading bay"})
+    await client.put(f"/api/v1/purchase/requirements/items/{item_id}/status", json={"status": "QC/Inspection Pending", "remarks": "Moved to QC holding zone"})
 
     # Reject 8 units out of 20
     reject_res = await client.post(

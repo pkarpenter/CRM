@@ -4,7 +4,7 @@ Purchase Module — Pydantic Schemas
 
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 from app.modules.masters.schemas import MaterialResponse, SupplierResponse
 
@@ -64,7 +64,7 @@ class PRItemUpdate(BaseModel):
 
 class PRItemStatusUpdate(BaseModel):
     status: str
-    remarks: Optional[str] = None
+    remarks: str = Field(..., description="Mandatory reason or remarks for status update")
     supplier_id: Optional[str] = None
     po_number: Optional[str] = None
     po_date: Optional[datetime] = None
@@ -72,6 +72,13 @@ class PRItemStatusUpdate(BaseModel):
     actual_inward_date: Optional[datetime] = None
     rejected_quantity: Optional[float] = None
     rejection_reason: Optional[str] = None
+
+    @field_validator("remarks")
+    @classmethod
+    def validate_remarks_not_empty(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("Reason / remarks is required when updating status")
+        return v.strip()
 
 
 class PRItemResponse(BaseModel):
@@ -101,7 +108,9 @@ class PRItemResponse(BaseModel):
 
 # --- PR Header ---
 class PRCreate(BaseModel):
-    sales_order_id: str
+    sales_order_id: Optional[str] = None
+    is_manual: bool = False
+    order_type: str = "SHORTAGE_BASED"
     bom_header_id: Optional[str] = None
     store_check_id: Optional[str] = None
     required_by_date: Optional[datetime] = None
@@ -134,7 +143,9 @@ class PRResponse(BaseModel):
     id: str
     pr_number: Optional[str] = None
     sequence_number: int = 1
-    sales_order_id: str
+    sales_order_id: Optional[str] = None
+    is_manual: bool = False
+    order_type: str = "SHORTAGE_BASED"
     bom_header_id: Optional[str] = None
     store_check_id: Optional[str] = None
     status: str
@@ -152,10 +163,12 @@ class MaterialShortageResponse(BaseModel):
     id: str  # Requirement item ID
     pr_id: str
     pr_number: str
-    sales_order_id: str
-    sales_order_number: str
+    sales_order_id: Optional[str] = None
+    sales_order_number: Optional[str] = None
     customer_id: Optional[str] = None
     customer_name: Optional[str] = None
+    is_manual: Optional[bool] = False
+    order_type: Optional[str] = "SHORTAGE_BASED"
     material_id: str
     material_code: Optional[str] = None
     material_name: Optional[str] = None
