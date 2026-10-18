@@ -445,6 +445,25 @@ class PurchaseService:
             item.actual_inward_date = item.actual_inward_date or now
             await self._execute_material_inward(item, user_id, now)
 
+            # Auto-close requirement if all items are accepted and trigger material readiness check
+            if data.status == "Accepted" and item.requirement_id:
+                req = await self.repo.get_requirement(item.requirement_id)
+                if req and req.items:
+                    all_accepted = all(
+                        (it.status == "Accepted" or it.id == item.id)
+                        for it in req.items
+                        if it.status != "Rejected"
+                    )
+                    if all_accepted:
+                        req.status = "Accepted"
+                        if req.sales_order_id:
+                            try:
+                                from app.modules.inventory.service import InventoryService
+                                inv_svc = InventoryService(self.db)
+                                await inv_svc.check_all_materials_ready(req.sales_order_id)
+                            except Exception:
+                                pass
+
         # --- Business Rule 5: Rejected material re-opens the requirement for the rejected quantity ---
         if data.status == "Rejected":
             rej_qty = data.rejected_quantity if data.rejected_quantity and data.rejected_quantity > 0 else item.required_quantity
@@ -1011,7 +1030,11 @@ class PurchaseService:
                         is_delayed = True
 
             is_manual_pr = getattr(pr, "is_manual", False) if pr else False
-            so_number = f"SO-{so.id[:8].upper()}" if so else ("Direct Purchase" if is_manual_pr else "N/A")
+            so_number = (
+                getattr(so, "order_number", None)
+                or (f"SO-{so.id[:8].upper()}" if so else ("Direct Purchase" if is_manual_pr else "N/A"))
+            )
+            so_date = getattr(so, "order_date", None) or getattr(so, "created_at", None) if so else None
             cust_name = so.customer_name if so and hasattr(so, "customer_name") and so.customer_name else ("Direct / Internal" if is_manual_pr else "N/A")
 
             shortage_dto = MaterialShortageResponse(
@@ -1020,6 +1043,7 @@ class PurchaseService:
                 pr_number=pr.pr_number if pr and pr.pr_number else f"PR-{it.id[:8].upper()}",
                 sales_order_id=pr.sales_order_id if pr else None,
                 sales_order_number=so_number,
+                sales_order_date=so_date,
                 customer_id=so.customer_id if so else None,
                 customer_name=cust_name,
                 is_manual=is_manual_pr,

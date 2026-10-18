@@ -130,6 +130,18 @@ class PurchaseOrder(Base, SoftDeleteMixin, AuditMixin):
     sales_order: Mapped[Optional["SalesOrder"]] = relationship("SalesOrder", lazy="selectin")
     requirement: Mapped[Optional["PurchaseRequirement"]] = relationship("PurchaseRequirement", lazy="selectin")
 
+    @property
+    def sales_order_number(self) -> Optional[str]:
+        return self.sales_order.order_number if self.sales_order else None
+
+    @property
+    def sales_order_date(self) -> Optional[datetime]:
+        return (self.sales_order.order_date or self.sales_order.created_at) if self.sales_order else None
+
+    @property
+    def indent_number(self) -> Optional[str]:
+        return self.requirement.pr_number if self.requirement else None
+
 
 class PurchaseOrderItem(Base):
     """Purchase order line item."""

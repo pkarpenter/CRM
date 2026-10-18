@@ -58,6 +58,16 @@ async def list_orders(
     )
 
 
+@router.get("/next-number", response_model=ApiResponse[dict])
+async def get_next_order_number(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.SALES_ORDER_VIEW)),
+):
+    service = SalesOrderService(db)
+    result = await service.get_next_order_number()
+    return ApiResponse(data=result, message="Next sales order number generated")
+
+
 @router.post("", response_model=ApiResponse[SalesOrderDetailResponse], status_code=status.HTTP_201_CREATED)
 async def create_order(
     data: SalesOrderCreate,

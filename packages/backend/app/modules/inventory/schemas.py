@@ -23,6 +23,7 @@ class StockSummaryResponse(BaseModel):
     minimum_stock: float = 0.0
     reorder_level: float = 0.0
     is_low_stock: bool = False
+    reserved_orders: list[str] = []
 
 
 class StockLedgerCreate(BaseModel):
@@ -69,11 +70,17 @@ class MaterialReservationCreate(BaseModel):
 class MaterialReservationResponse(BaseModel):
     id: str
     material_id: str
+    material_code: Optional[str] = None
+    material_name: Optional[str] = None
     sales_order_id: str
+    sales_order_number: Optional[str] = None
+    order_number: Optional[str] = None
+    customer_name: Optional[str] = None
     bom_item_id: Optional[str] = None
     warehouse_id: Optional[str] = None
     reserved_quantity: float
     issued_quantity: float
+    unit: Optional[str] = None
     status: str
     remarks: Optional[str] = None
     created_at: datetime
@@ -128,7 +135,11 @@ class MaterialIssueResponse(BaseModel):
     id: str
     issue_number: str
     sales_order_id: str
+    sales_order_number: Optional[str] = None
+    order_number: Optional[str] = None
     material_id: str
+    material_code: Optional[str] = None
+    material_name: Optional[str] = None
     warehouse_id: Optional[str] = None
     reservation_id: Optional[str] = None
     quantity: float
@@ -149,6 +160,11 @@ class StoreCheckItemResponse(BaseModel):
     material_id: str
     material_code: Optional[str] = None
     material_name: Optional[str] = None
+    component_description: Optional[str] = None
+    part_number: Optional[str] = None
+    size: Optional[str] = None
+    grade: Optional[str] = None
+    unit: Optional[str] = None
     required_quantity: float
     available_stock: float
     reserved_stock: float
@@ -158,6 +174,10 @@ class StoreCheckItemResponse(BaseModel):
     reservation_id: Optional[str] = None
     purchase_requirement_item_id: Optional[str] = None
     remarks: Optional[str] = None
+    sales_order_id: Optional[str] = None
+    sales_order_number: Optional[str] = None
+    order_number: Optional[str] = None
+    customer_name: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -166,7 +186,11 @@ class StoreCheckItemResponse(BaseModel):
 class StoreCheckResponse(BaseModel):
     id: str
     bom_header_id: str
+    bom_number: Optional[str] = None
     sales_order_id: str
+    sales_order_number: Optional[str] = None
+    order_number: Optional[str] = None
+    customer_name: Optional[str] = None
     status: str
     checked_by: Optional[str] = None
     checked_at: Optional[datetime] = None

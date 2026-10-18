@@ -232,6 +232,8 @@ class PurchaseRepository:
             query.options(
                 selectinload(PurchaseOrder.supplier),
                 selectinload(PurchaseOrder.sales_order),
+                selectinload(PurchaseOrder.requirement),
+                selectinload(PurchaseOrder.items).selectinload(PurchaseOrderItem.material),
             )
             .order_by(PurchaseOrder.created_at.desc())
             .offset(offset)

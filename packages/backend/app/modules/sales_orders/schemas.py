@@ -3,8 +3,8 @@ Sales Orders Module — Pydantic Schemas
 """
 
 from datetime import datetime
-from typing import Optional
-from pydantic import BaseModel, Field
+from typing import Optional, Any
+from pydantic import BaseModel, Field, model_validator
 
 from app.modules.customers.schemas import CustomerSummary
 
@@ -56,7 +56,6 @@ class SalesOrderCreate(SalesOrderBase):
     items: list[SalesOrderItemCreate] = []
 
 
-
 class SalesOrderUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
@@ -72,6 +71,26 @@ class SalesOrderUpdate(BaseModel):
     remarks: Optional[str] = None
     customer_name: Optional[str] = None
     customer_contact: Optional[str] = None
+    order_number: Optional[str] = None
+    order_date: Optional[datetime] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def check_immutable_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "order_number" in data and data["order_number"] is not None:
+                raise ValueError(
+                    "Sales Order Number is a permanent, immutable audit record and cannot be changed through the system under any circumstances. "
+                    "This field is strictly locked by ERP/ISO compliance policy. If an extraordinary database correction is required, "
+                    "please contact your Database Administrator directly."
+                )
+            if "order_date" in data and data["order_date"] is not None:
+                raise ValueError(
+                    "Sales Order Date is a permanent, immutable audit timestamp and cannot be changed through the system under any circumstances. "
+                    "This field is strictly locked by ERP/ISO compliance policy. If an extraordinary database correction is required, "
+                    "please contact your Database Administrator directly."
+                )
+        return data
 
 
 class SalesOrderTransitionRequest(BaseModel):

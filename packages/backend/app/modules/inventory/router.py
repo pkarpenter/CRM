@@ -133,8 +133,33 @@ async def list_issues(
     service = InventoryService(db)
     items, total = await service.list_issues(sales_order_id, material_id, page, page_size)
     total_pages = (total + page_size - 1) // page_size if page_size else 1
+    formatted = []
+    for i in items:
+        so_num = i.sales_order.order_number if hasattr(i, "sales_order") and i.sales_order else None
+        mat_code = i.material.code if hasattr(i, "material") and i.material else None
+        mat_name = i.material.name if hasattr(i, "material") and i.material else None
+        formatted.append(
+            MaterialIssueResponse(
+                id=i.id,
+                issue_number=i.issue_number,
+                sales_order_id=i.sales_order_id,
+                sales_order_number=so_num,
+                order_number=so_num,
+                material_id=i.material_id,
+                material_code=mat_code,
+                material_name=mat_name,
+                warehouse_id=i.warehouse_id,
+                reservation_id=i.reservation_id,
+                quantity=i.quantity,
+                unit=i.unit,
+                issued_date=i.issued_date,
+                issued_by=i.issued_by,
+                issued_to=i.issued_to,
+                remarks=i.remarks,
+            )
+        )
     return ApiListResponse(
-        data=[MaterialIssueResponse.model_validate(i) for i in items],
+        data=formatted,
         total=total,
         page=page,
         page_size=page_size,
@@ -162,15 +187,46 @@ async def list_reservations(
     material_id: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
+    page_size: int = Query(default=50, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.INVENTORY_VIEW)),
 ):
     service = InventoryService(db)
     items, total = await service.list_reservations(sales_order_id, material_id, status, page, page_size)
     total_pages = (total + page_size - 1) // page_size if page_size else 1
+    formatted = []
+    for r in items:
+        so_num = r.sales_order.order_number if hasattr(r, "sales_order") and r.sales_order else None
+        cust_name = None
+        if hasattr(r, "sales_order") and r.sales_order:
+            cust = getattr(r.sales_order, "customer", None)
+            cust_name = getattr(cust, "company_name", None) if cust else getattr(r.sales_order, "client_name", None)
+        mat_code = r.material.code if hasattr(r, "material") and r.material else None
+        mat_name = r.material.name if hasattr(r, "material") and r.material else None
+        unit = getattr(r.material, "unit", None)
+        unit_str = getattr(unit, "symbol", "NOS") if unit else "NOS"
+        formatted.append(
+            MaterialReservationResponse(
+                id=r.id,
+                material_id=r.material_id,
+                material_code=mat_code,
+                material_name=mat_name,
+                sales_order_id=r.sales_order_id,
+                sales_order_number=so_num,
+                order_number=so_num,
+                customer_name=cust_name,
+                bom_item_id=r.bom_item_id,
+                warehouse_id=r.warehouse_id,
+                reserved_quantity=r.reserved_quantity,
+                issued_quantity=r.issued_quantity,
+                unit=unit_str,
+                status=r.status,
+                remarks=r.remarks,
+                created_at=r.created_at,
+            )
+        )
     return ApiListResponse(
-        data=[MaterialReservationResponse.model_validate(r) for r in items],
+        data=formatted,
         total=total,
         page=page,
         page_size=page_size,
@@ -190,6 +246,13 @@ async def cancel_reservation(
 
 
 def _format_store_check_response(result) -> StoreCheckResponse:
+    so_num = getattr(result.sales_order, "order_number", None) if hasattr(result, "sales_order") and result.sales_order else None
+    cust_name = None
+    if hasattr(result, "sales_order") and result.sales_order:
+        cust = getattr(result.sales_order, "customer", None)
+        cust_name = getattr(cust, "company_name", None) if cust else getattr(result.sales_order, "client_name", None)
+    bom_num = getattr(result.bom_header, "bom_number", None) if hasattr(result, "bom_header") and result.bom_header else None
+
     items = [
         StoreCheckItemResponse(
             id=item.id,
@@ -198,6 +261,11 @@ def _format_store_check_response(result) -> StoreCheckResponse:
             material_id=item.material_id,
             material_code=item.material.code if item.material else None,
             material_name=item.material.name if item.material else None,
+            component_description=item.bom_item.component_description if item.bom_item else None,
+            part_number=item.bom_item.part_number if item.bom_item else None,
+            size=item.bom_item.size if item.bom_item else None,
+            grade=item.bom_item.grade if item.bom_item else None,
+            unit=item.bom_item.unit if item.bom_item else "NOS",
             required_quantity=item.required_quantity,
             available_stock=item.available_stock,
             reserved_stock=item.reserved_stock,
@@ -207,13 +275,21 @@ def _format_store_check_response(result) -> StoreCheckResponse:
             reservation_id=item.reservation_id,
             purchase_requirement_item_id=item.purchase_requirement_item_id,
             remarks=item.remarks,
+            sales_order_id=result.sales_order_id,
+            sales_order_number=so_num,
+            order_number=so_num,
+            customer_name=cust_name,
         )
         for item in (result.items or [])
     ]
     return StoreCheckResponse(
         id=result.id,
         bom_header_id=result.bom_header_id,
+        bom_number=bom_num,
         sales_order_id=result.sales_order_id,
+        sales_order_number=so_num,
+        order_number=so_num,
+        customer_name=cust_name,
         status=result.status,
         checked_by=result.checked_by,
         checked_at=result.checked_at,
@@ -223,6 +299,27 @@ def _format_store_check_response(result) -> StoreCheckResponse:
         items=items,
         created_at=result.created_at,
         updated_at=result.updated_at,
+    )
+
+
+@router.get("/store-checks", response_model=ApiListResponse[StoreCheckResponse])
+async def list_store_checks(
+    sales_order_id: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.INVENTORY_VIEW)),
+):
+    service = StoreCheckService(db)
+    items, total = await service.list_store_checks(sales_order_id, status, page, page_size)
+    total_pages = (total + page_size - 1) // page_size if page_size else 1
+    return ApiListResponse(
+        data=[_format_store_check_response(sc) for sc in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
     )
 
 

@@ -165,6 +165,7 @@ class MaterialShortageResponse(BaseModel):
     pr_number: str
     sales_order_id: Optional[str] = None
     sales_order_number: Optional[str] = None
+    sales_order_date: Optional[datetime] = None
     customer_id: Optional[str] = None
     customer_name: Optional[str] = None
     is_manual: Optional[bool] = False
@@ -261,7 +262,10 @@ class POResponse(BaseModel):
     sequence_number: int = 1
     supplier_id: str
     sales_order_id: Optional[str] = None
+    sales_order_number: Optional[str] = None
+    sales_order_date: Optional[datetime] = None
     requirement_id: Optional[str] = None
+    indent_number: Optional[str] = None
     status: str
     order_date: datetime
     expected_delivery_date: Optional[datetime] = None
@@ -272,6 +276,7 @@ class POResponse(BaseModel):
     remarks: Optional[str] = None
     created_at: datetime
     supplier: Optional[SupplierResponse] = None
+    items: list[POItemResponse] = []
 
 
 class PODetailResponse(POResponse):

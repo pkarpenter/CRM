@@ -81,6 +81,9 @@ class MaterialReservation(Base, AuditMixin):
     status: Mapped[str] = mapped_column(String(20), default="ACTIVE", nullable=False)  # ACTIVE, FULFILLED, CANCELLED
     remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
+    sales_order: Mapped[Optional["SalesOrder"]] = relationship("SalesOrder", lazy="selectin")
+    material: Mapped[Optional["Material"]] = relationship("Material", lazy="selectin")
+
 
 class MaterialReceipt(Base, AuditMixin):
     """Material receipt (inward) record."""
@@ -131,6 +134,9 @@ class MaterialIssue(Base, AuditMixin):
     issued_to: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
+    sales_order: Mapped[Optional["SalesOrder"]] = relationship("SalesOrder", lazy="selectin")
+    material: Mapped[Optional["Material"]] = relationship("Material", lazy="selectin")
+
 
 class StoreCheck(Base, SoftDeleteMixin, AuditMixin):
     """Store availability check for a BOM."""
@@ -146,6 +152,8 @@ class StoreCheck(Base, SoftDeleteMixin, AuditMixin):
     remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     items: Mapped[list["StoreCheckItem"]] = relationship("StoreCheckItem", back_populates="store_check", cascade="all, delete-orphan", lazy="selectin")
+    sales_order: Mapped[Optional["SalesOrder"]] = relationship("SalesOrder", lazy="selectin")
+    bom_header: Mapped[Optional["BOMHeader"]] = relationship("BOMHeader", lazy="selectin")
 
 
 class StoreCheckItem(Base, AuditMixin):

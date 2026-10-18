@@ -17,7 +17,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
     setMounted(true);
   }, []);
 
-  const isPublicPage = pathname === "/" || pathname === "/login";
+  const isPublicPage = pathname === "/" || pathname === "/login" || pathname === "/admin/login";
 
   useEffect(() => {
     if (!mounted || isLoading) return;

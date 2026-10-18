@@ -100,6 +100,18 @@ class InventoryService:
             reserved = float(res_q.scalar_one())
             free_stock = max(0.0, on_hand - reserved)
 
+            # Sales Orders holding reservations for this material
+            res_so_query = await self.db.execute(
+                select(SalesOrder.order_number)
+                .join(MaterialReservation, MaterialReservation.sales_order_id == SalesOrder.id)
+                .where(
+                    MaterialReservation.material_id == mat.id,
+                    MaterialReservation.status == "ACTIVE",
+                )
+                .distinct()
+            )
+            reserved_orders = [row for row in res_so_query.scalars().all() if row]
+
             summaries.append(
                 StockSummaryResponse(
                     material_id=mat.id,
@@ -115,6 +127,7 @@ class InventoryService:
                     minimum_stock=mat.minimum_stock,
                     reorder_level=mat.reorder_level,
                     is_low_stock=(free_stock < mat.minimum_stock),
+                    reserved_orders=reserved_orders,
                 )
             )
 
@@ -422,6 +435,7 @@ class InventoryService:
 class StoreCheckService:
     def __init__(self, db: AsyncSession):
         self.db = db
+        self.repo = InventoryRepository(db)
         self.inventory_service = InventoryService(db)
 
     async def _get_bom_with_items(self, bom_id: str) -> BOMHeader:
@@ -438,6 +452,8 @@ class StoreCheckService:
             select(StoreCheck).options(
                 selectinload(StoreCheck.items).selectinload(StoreCheckItem.material),
                 selectinload(StoreCheck.items).selectinload(StoreCheckItem.bom_item),
+                selectinload(StoreCheck.sales_order).selectinload(SalesOrder.customer),
+                selectinload(StoreCheck.bom_header),
             ).where(StoreCheck.id == store_check_id)
         )
         sc = result.scalar_one_or_none()
@@ -450,6 +466,8 @@ class StoreCheckService:
             select(StoreCheck).options(
                 selectinload(StoreCheck.items).selectinload(StoreCheckItem.material),
                 selectinload(StoreCheck.items).selectinload(StoreCheckItem.bom_item),
+                selectinload(StoreCheck.sales_order).selectinload(SalesOrder.customer),
+                selectinload(StoreCheck.bom_header),
             ).where(StoreCheck.bom_header_id == bom_id).order_by(StoreCheck.created_at.desc())
         )
         return result.scalars().first()
@@ -459,9 +477,21 @@ class StoreCheckService:
             select(StoreCheck).options(
                 selectinload(StoreCheck.items).selectinload(StoreCheckItem.material),
                 selectinload(StoreCheck.items).selectinload(StoreCheckItem.bom_item),
+                selectinload(StoreCheck.sales_order).selectinload(SalesOrder.customer),
+                selectinload(StoreCheck.bom_header),
             ).where(StoreCheck.sales_order_id == sales_order_id).order_by(StoreCheck.created_at.desc())
         )
         return result.scalars().first()
+
+    async def list_store_checks(
+        self,
+        sales_order_id: Optional[str] = None,
+        status: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> tuple[list[StoreCheck], int]:
+        offset = (page - 1) * page_size
+        return await self.repo.list_store_checks(sales_order_id, status, offset, page_size)
 
     async def run_store_check(self, bom_id: str, user_id: str) -> StoreCheck:
         """Check availability for all BOM items."""
@@ -525,7 +555,7 @@ class StoreCheckService:
         )
         self.db.add(audit)
 
-        await self.db.flush()
+        await self.db.commit()
         return await self._get_store_check(store_check.id)
 
     async def update_store_check_item(
@@ -635,7 +665,7 @@ class StoreCheckService:
         )
         self.db.add(audit)
 
-        await self.db.flush()
+        await self.db.commit()
         return await self._get_store_check(store_check.id)
 
     async def _record_ledger_reserve(self, reservation: MaterialReservation, user_id: str):
@@ -735,7 +765,35 @@ class StoreCheckService:
         )
         self.db.add(audit)
 
-        await self.db.flush()
+        # Dispatch notifications: Material shortage identified & Purchase required
+        so_num = sales_order.order_number if sales_order else (store_check.sales_order_id[:8] if store_check.sales_order_id else "SO")
+        notif_shortage = Notification(
+            id=str(uuid4()),
+            user_id=user_id,
+            type="WARNING",
+            title="Material shortage identified",
+            message=f"Material shortage identified for Sales Order {so_num}. Auto-generated PR {pr_number} with {len(shortage_items)} shortage items.",
+            sales_order_id=store_check.sales_order_id,
+            entity_type="PURCHASE_REQUIREMENT",
+            action_url="/purchase",
+            is_read=False,
+        )
+        self.db.add(notif_shortage)
+
+        notif_purchase = Notification(
+            id=str(uuid4()),
+            user_id=user_id,
+            type="INFO",
+            title="Purchase required",
+            message=f"Purchase required: Requirement {pr_number} ready for RFQ / Vendor sourcing.",
+            sales_order_id=store_check.sales_order_id,
+            entity_type="PURCHASE_REQUIREMENT",
+            action_url="/purchase",
+            is_read=False,
+        )
+        self.db.add(notif_purchase)
+
+        await self.db.commit()
         pr_res = await self.db.execute(
             select(PurchaseRequirement)
             .options(
@@ -789,7 +847,7 @@ class StoreCheckService:
             details=f"Completed store check for SO {store_check.sales_order_id}",
         )
         self.db.add(audit)
-        await self.db.flush()
+        await self.db.commit()
 
         return await self._get_store_check(store_check.id)
 

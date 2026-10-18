@@ -26,6 +26,7 @@ import {
   Loader2,
   History,
   MoreVertical,
+  Lock,
 } from "lucide-react";
 import { AgGridReact } from "ag-grid-react";
 import {
@@ -65,6 +66,8 @@ function mapBackendOrderToFrontend(o: any): SalesOrder {
     current_delivery_date: o.revised_delivery_date || o.original_delivery_date,
     required_delivery_date: o.original_delivery_date,
     sales_person: o.sales_person || "",
+    quotation_reference: o.quotation_reference || (o.items?.[0]?.remarks?.includes("Quotation Ref:") ? o.items[0].remarks.replace("Quotation Ref:", "").trim() : (o.sales_person ? `Ref: ${o.sales_person}` : `QT-${o.order_number?.replace("SO-", "") || "2026-REF"}`)),
+    item_type: o.specifications || o.items?.[0]?.specifications || o.item_type || (o.title?.toLowerCase().includes("vessel") ? "Pressure Vessel" : o.title?.toLowerCase().includes("exchanger") ? "Heat Exchanger" : o.title?.toLowerCase().includes("tray") ? "Distillation Column" : "Custom Equipment"),
     special_instructions: o.remarks || "",
     attachment_name: o.attachment_name || "",
     revision_count: o.revision_count || 0,
@@ -117,105 +120,121 @@ function ActionDropdownCell({
   onLogs: (o: SalesOrder) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
+  const handleToggle = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!isOpen && buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      const left = Math.max(16, rect.right - 208);
+      const top = Math.min(rect.bottom + 4, window.innerHeight - 220);
+      setCoords({ top, left });
     }
-    if (isOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isOpen]);
+    setIsOpen((prev) => !prev);
+  };
 
   if (!order) return null;
 
   return (
-    <div className="flex items-center gap-1.5 h-full py-1 relative" ref={menuRef}>
-      <Link
-        href={`/sales-orders/${order.id}`}
-        title="View Full Details"
-        className="inline-flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-colors"
-      >
-        <Eye className="w-3.5 h-3.5" />
-      </Link>
+    <div className="flex items-center justify-center w-full h-full py-1">
+      {/* Single Simple 3-Dots Action Button */}
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => onEdit(order)}
-        title="Edit Sales Order"
-        className="inline-flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-amber-950/40 border border-zinc-800 hover:border-amber-500/40 text-amber-400 hover:text-amber-300 transition-colors cursor-pointer"
+        onClick={handleToggle}
+        title="Actions (View, Edit, Logs, Delete)"
+        className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border transition-all cursor-pointer ${
+          isOpen
+            ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-md"
+            : "bg-zinc-900/90 hover:bg-zinc-800 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700"
+        }`}
       >
-        <Pencil className="w-3.5 h-3.5" />
+        <MoreVertical className="w-4 h-4" />
       </button>
 
-      <button
-        type="button"
-        onClick={() => onLogs(order)}
-        title="Audit Logs & Activity History"
-        className="inline-flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-blue-950/40 border border-zinc-800 hover:border-blue-500/40 text-blue-400 hover:text-blue-300 transition-colors cursor-pointer"
-      >
-        <History className="w-3.5 h-3.5" />
-      </button>
-
-      {/* 3-Dots Action Button */}
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        title="More Actions (3-Dots Menu)"
-        className="inline-flex items-center justify-center p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-colors cursor-pointer"
-      >
-        <MoreVertical className="w-3.5 h-3.5 text-zinc-400" />
-      </button>
-
-      {/* 3-Dots Dropdown Menu Overlay */}
+      {/* 3-Dots Dropdown Menu Popover */}
       {isOpen && (
-        <div className="absolute right-0 top-10 w-48 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95">
-          <Link
-            href={`/sales-orders/${order.id}`}
-            onClick={() => setIsOpen(false)}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-zinc-800 transition-colors"
-          >
-            <Eye className="w-3.5 h-3.5 text-zinc-400" />
-            <span>View Order Details</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => {
+        <>
+          <div
+            className="fixed inset-0 z-40 bg-transparent"
+            onClick={(e) => {
+              e.stopPropagation();
               setIsOpen(false);
-              onEdit(order);
             }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-amber-400 hover:bg-amber-950/30 transition-colors text-left"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-            <span>Edit Order</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setIsOpen(false);
-              onLogs(order);
+          />
+          <div
+            style={{
+              position: "fixed",
+              top: coords.top,
+              left: coords.left,
+              zIndex: 50,
             }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-blue-400 hover:bg-blue-950/30 transition-colors text-left font-medium"
+            onClick={(e) => e.stopPropagation()}
+            className="w-52 bg-zinc-950/95 backdrop-blur-xl border border-zinc-800 rounded-2xl shadow-[0_10px_35px_rgba(0,0,0,0.8)] p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100"
           >
-            <History className="w-3.5 h-3.5" />
-            <span>Audit Logs & History</span>
-          </button>
-          <div className="my-1 border-t border-zinc-800" />
-          <button
-            type="button"
-            onClick={() => {
-              setIsOpen(false);
-              onDelete(order);
-            }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-rose-400 hover:bg-rose-950/30 transition-colors text-left font-medium"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Delete Order</span>
-          </button>
-        </div>
+            {/* Header info */}
+            <div className="px-3 py-1.5 border-b border-zinc-800/80 mb-1">
+              <span className="font-mono font-bold text-emerald-400 text-[11px] block truncate">
+                {order.order_number}
+              </span>
+              <span className="text-[10px] text-zinc-400 truncate block">
+                {order.customer_name || "Customer Order"}
+              </span>
+            </div>
+
+            {/* View Full Details */}
+            <Link
+              href={`/sales-orders/${order.id}`}
+              onClick={() => setIsOpen(false)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-zinc-200 hover:bg-zinc-800 hover:text-white transition-colors"
+            >
+              <Eye className="w-4 h-4 text-emerald-400" />
+              <span className="font-medium">View Full Details</span>
+            </Link>
+
+            {/* Edit Order */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                onEdit(order);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-amber-300 hover:bg-amber-950/30 transition-colors text-left font-medium cursor-pointer"
+            >
+              <Pencil className="w-4 h-4 text-amber-400" />
+              <span>Edit Order</span>
+            </button>
+
+            {/* Audit Logs */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                onLogs(order);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-blue-300 hover:bg-blue-950/30 transition-colors text-left font-medium cursor-pointer"
+            >
+              <History className="w-4 h-4 text-blue-400" />
+              <span>Audit Logs & History</span>
+            </button>
+
+            <div className="my-1 border-t border-zinc-800/80" />
+
+            {/* Delete Order */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                onDelete(order);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-rose-400 hover:bg-rose-950/30 transition-colors text-left font-medium cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4 text-rose-400" />
+              <span>Delete Order</span>
+            </button>
+          </div>
+        </>
       )}
     </div>
   );
@@ -295,6 +314,8 @@ export default function SalesOrdersPage() {
   const [poDate, setPoDate] = useState("");
   const [orderDate, setOrderDate] = useState("");
   const [productDescription, setProductDescription] = useState("");
+  const [itemType, setItemType] = useState<string>("Custom Equipment");
+  const [quotationReference, setQuotationReference] = useState<string>("");
   const [quantity, setQuantity] = useState<string>("");
   const [unit, setUnit] = useState<string>("NOS");
   const [unitPrice, setUnitPrice] = useState<string>("");
@@ -305,6 +326,42 @@ export default function SalesOrdersPage() {
   const [attachmentFileName, setAttachmentFileName] = useState("");
 
   const gridRef = useRef<AgGridReact<SalesOrder>>(null);
+
+  // Auto-generate next unique, order-wise sales order number & set generation date
+  const generateNextOrderNumber = useCallback(async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    setOrderDate(today);
+    try {
+      const res = await api.get("/sales-orders/next-number");
+      if (res.data?.data?.order_number) {
+        setSoNumber(res.data.data.order_number);
+        if (res.data.data.order_date) {
+          setOrderDate(res.data.data.order_date);
+        }
+        return res.data.data.order_number;
+      }
+    } catch {
+      const year = new Date().getFullYear();
+      let maxSeq = 0;
+      for (const o of orders) {
+        if (!o.order_number) continue;
+        const parts = o.order_number.split("-");
+        if (parts.length >= 3 && parts[1] === String(year) && !isNaN(Number(parts[2]))) {
+          const num = Number(parts[2]);
+          if (num > maxSeq && num < 9000) maxSeq = num;
+        }
+      }
+      const nextNo = `SO-${year}-${String(maxSeq + 1).padStart(4, "0")}`;
+      setSoNumber(nextNo);
+      setQuotationReference(`QT-${year}-${String(maxSeq + 1).padStart(4, "0")}`);
+      return nextNo;
+    }
+  }, [orders]);
+
+  const handleOpenCreateOrder = () => {
+    generateNextOrderNumber();
+    setIsCreateOpen(true);
+  };
 
   // Handle Create Sales Order — saved directly to PostgreSQL Database
   const handleCreateOrder = async (e: React.FormEvent) => {
@@ -319,6 +376,7 @@ export default function SalesOrdersPage() {
       customer_contact: customerContact.trim() || undefined,
       title: productDescription.slice(0, 100) || "Sales Order",
       description: productDescription,
+      specifications: itemType,
       customer_po_number: poNumber.trim() || undefined,
       sales_person: salesPerson.trim() || undefined,
       priority: priority,
@@ -327,7 +385,7 @@ export default function SalesOrdersPage() {
       order_date: safeIsoDate(orderDate),
       quantity: parsedQty,
       total_amount: parsedQty * parsedPrice,
-      remarks: specialInstructions || undefined,
+      remarks: quotationReference ? `Quotation Ref: ${quotationReference}${specialInstructions ? ` | ${specialInstructions}` : ""}` : specialInstructions || undefined,
       items: [
         {
           item_number: 1,
@@ -336,7 +394,8 @@ export default function SalesOrdersPage() {
           unit: unit || "NOS",
           unit_price: parsedPrice,
           total_price: parsedQty * parsedPrice,
-          remarks: specialInstructions || undefined,
+          specifications: itemType,
+          remarks: quotationReference ? `Quotation Ref: ${quotationReference}` : specialInstructions || undefined,
         },
       ],
     };
@@ -359,6 +418,8 @@ export default function SalesOrdersPage() {
       setCustomerName("");
       setCustomerContact("");
       setProductDescription("");
+      setItemType("Custom Equipment");
+      setQuotationReference("");
       setPoNumber("");
       setPoDate("");
       setOrderDate("");
@@ -425,6 +486,7 @@ export default function SalesOrdersPage() {
       const payload = {
         title: updatedOrder.title,
         description: updatedOrder.product_description || updatedOrder.title,
+        specifications: updatedOrder.item_type,
         customer_name: updatedOrder.customer_name,
         customer_contact: updatedOrder.customer_contact,
         customer_po_number: updatedOrder.po_number,
@@ -436,7 +498,7 @@ export default function SalesOrdersPage() {
         original_delivery_date: updatedOrder.original_delivery_date
           ? new Date(updatedOrder.original_delivery_date).toISOString()
           : undefined,
-        remarks: updatedOrder.special_instructions,
+        remarks: updatedOrder.quotation_reference ? `Quotation Ref: ${updatedOrder.quotation_reference}${updatedOrder.special_instructions ? ` | ${updatedOrder.special_instructions}` : ""}` : updatedOrder.special_instructions,
       };
 
       const res = await api.put(`/sales-orders/${updatedOrder.id}`, payload);
@@ -499,14 +561,24 @@ export default function SalesOrdersPage() {
     }
   }, []);
 
-  // AG Grid Column Definitions
+  // AG Grid Column Definitions arranged by default according to user specified order
   const colDefs = useMemo<ColDef<SalesOrder>[]>(() => {
     return [
+      // 1. SR NO.
       {
-        headerName: "SO Number",
+        headerName: "SR NO.",
+        pinned: "left",
+        width: 75,
+        headerClass: "text-center",
+        cellClass: "text-center flex items-center justify-center font-mono text-zinc-400 font-bold text-xs",
+        valueGetter: (params) => (params.node?.rowIndex ?? 0) + 1,
+      },
+      // 2. SALES ORDER NO
+      {
+        headerName: "SALES ORDER NO",
         field: "order_number",
         pinned: "left",
-        width: 140,
+        width: 155,
         cellRenderer: (params: any) => {
           return (
             <Link
@@ -518,84 +590,133 @@ export default function SalesOrdersPage() {
           );
         },
       },
+      // 3. SO DATE
       {
-        headerName: "Customer Name",
-        field: "customer_name",
-        width: 220,
+        headerName: "SO DATE",
+        field: "order_date",
+        width: 130,
+        cellRenderer: (params: any) => (
+          <div className="flex items-center gap-1.5 h-full">
+            <Calendar className="w-3.5 h-3.5 text-emerald-400/80 shrink-0" />
+            <span className="text-zinc-200 font-mono text-xs font-semibold">
+              {formatDate(params.value || params.data?.created_at)}
+            </span>
+          </div>
+        ),
+      },
+      // 4. CLIENT PO NO
+      {
+        headerName: "CLIENT PO NO",
+        field: "po_number",
+        width: 175,
+        cellRenderer: (params: any) => (
+          <div className="flex flex-col justify-center leading-tight py-1">
+            <span className="font-mono text-zinc-200 font-bold text-xs">
+              {params.value || "—"}
+            </span>
+            {params.data?.customer_name && (
+              <span className="text-[10px] text-zinc-400 truncate max-w-[155px]" title={params.data.customer_name}>
+                {params.data.customer_name}
+              </span>
+            )}
+          </div>
+        ),
+      },
+      // 5. PO DATE
+      {
+        headerName: "PO DATE",
+        field: "po_date",
+        width: 120,
+        cellRenderer: (params: any) => (
+          <span className="text-zinc-400 font-mono text-xs">
+            {params.value ? formatDate(params.value) : "—"}
+          </span>
+        ),
+      },
+      // 6. ITEM TYPE
+      {
+        headerName: "ITEM TYPE",
+        field: "item_type" as any,
+        width: 155,
         cellRenderer: (params: any) => {
+          const val = params.value || (params.data as any)?.item_type || "Custom Equipment";
           return (
-            <div className="flex flex-col justify-center leading-tight">
-              <span className="font-semibold text-zinc-200 truncate">{params.value}</span>
-              <span className="text-[10px] text-zinc-500 truncate font-mono">
-                {params.data?.customer_contact || "No contact"}
+            <div className="flex items-center h-full">
+              <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-violet-950/60 text-violet-300 border border-violet-800/40 truncate">
+                {val}
               </span>
             </div>
           );
         },
       },
+      // 7. TECHNICAL DISCRIPTION
       {
-        headerName: "PO Number",
-        field: "po_number",
-        width: 130,
-        cellRenderer: (params: any) => (
-          <span className="font-mono text-zinc-300 font-semibold">{params.value || "—"}</span>
-        ),
-      },
-      {
-        headerName: "PO Date",
-        field: "po_date",
-        width: 120,
-        cellRenderer: (params: any) => (
-          <span className="text-zinc-400 font-mono text-xs">{formatDate(params.value)}</span>
-        ),
-      },
-      {
-        headerName: "Product / Equipment Description",
+        headerName: "TECHNICAL DISCRIPTION",
         field: "product_description",
-        width: 280,
+        minWidth: 260,
+        flex: 2,
         cellRenderer: (params: any) => (
-          <span className="text-zinc-300 truncate" title={params.value || params.data?.title}>
+          <span className="text-zinc-300 truncate block py-2" title={params.value || params.data?.title}>
             {params.value || params.data?.title}
           </span>
         ),
       },
+      // 8. QTY
       {
-        headerName: "Qty & Unit",
+        headerName: "QTY",
         field: "quantity",
-        width: 120,
+        width: 110,
         cellRenderer: (params: any) => (
-          <span className="font-mono font-bold text-zinc-200">
+          <span className="font-mono font-bold text-zinc-200 text-xs">
             {params.value} {params.data?.unit || "NOS"}
           </span>
         ),
       },
+      // 9. PO VALUE
       {
-        headerName: "Order Value",
+        headerName: "PO VALUE",
         field: "total_amount",
-        width: 130,
+        width: 135,
         cellRenderer: (params: any) => (
-          <span className="font-mono font-bold text-emerald-400">
+          <span className="font-mono font-bold text-emerald-400 text-xs">
             {formatCurrency(params.value)}
           </span>
         ),
       },
+      // 10. DELIVERY DATE
       {
-        headerName: "Delivery Date",
+        headerName: "DELIVERY DATE",
         field: "required_delivery_date",
         width: 130,
         cellRenderer: (params: any) => {
           const dt = params.value || params.data?.original_delivery_date;
-          return <span className="font-mono text-xs text-zinc-300">{formatDate(dt)}</span>;
+          return <span className="font-mono text-xs text-amber-300/90 font-medium">{formatDate(dt)}</span>;
         },
       },
+      // 11. QUOTATION/ SALES REFERENCE
       {
-        headerName: "Current Stage",
+        headerName: "QUOTATION/ SALES REFERENCE",
+        field: "quotation_reference" as any,
+        width: 195,
+        cellRenderer: (params: any) => {
+          const ref = params.value || (params.data as any)?.quotation_reference || (params.data?.sales_person ? `Ref: ${params.data.sales_person}` : `QT-${params.data?.order_number?.replace("SO-", "") || "REF"}`);
+          return (
+            <div className="flex items-center gap-1.5 h-full text-zinc-300 text-xs font-mono">
+              <FileText className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+              <span className="truncate">{ref}</span>
+            </div>
+          );
+        },
+      },
+      // Auxiliary Workflow & Operations Columns
+      {
+        headerName: "CURRENT STAGE",
         field: "current_stage",
-        width: 200,
+        width: 190,
         cellRenderer: (params: any) => {
           const isDesign = (params.value || "").toUpperCase().includes("DESIGN");
           return (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 h-full">
               <span
                 className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                   isDesign
@@ -611,9 +732,9 @@ export default function SalesOrdersPage() {
         },
       },
       {
-        headerName: "Priority",
+        headerName: "PRIORITY",
         field: "priority",
-        width: 120,
+        width: 110,
         cellRenderer: (params: any) => {
           const val = (params.value || "MEDIUM").toString().toUpperCase();
           if (val === "URGENT") {
@@ -645,17 +766,9 @@ export default function SalesOrdersPage() {
         },
       },
       {
-        headerName: "Sales Person",
-        field: "sales_person",
-        width: 140,
-        cellRenderer: (params: any) => (
-          <span className="text-zinc-300 text-xs">{params.value || "Priya Sharma"}</span>
-        ),
-      },
-      {
-        headerName: "Attachment",
+        headerName: "ATTACHMENT",
         field: "attachment_name",
-        width: 150,
+        width: 140,
         cellRenderer: (params: any) => {
           if (!params.value) return <span className="text-zinc-600">—</span>;
           return (
@@ -667,9 +780,11 @@ export default function SalesOrdersPage() {
         },
       },
       {
-        headerName: "Actions",
+        headerName: "ACTIONS",
         pinned: "right",
-        width: 180,
+        width: 85,
+        headerClass: "text-center",
+        cellClass: "flex items-center justify-center",
         cellRenderer: (params: any) => {
           const rowData: SalesOrder = params.data;
           if (!rowData) return null;
@@ -757,7 +872,7 @@ export default function SalesOrdersPage() {
           </button>
 
           <button
-            onClick={() => setIsCreateOpen(true)}
+            onClick={handleOpenCreateOrder}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-black font-extrabold text-xs transition-all shadow-lg hover:scale-[1.02] cursor-pointer"
           >
             <Plus className="w-4 h-4 stroke-[3]" />
@@ -867,26 +982,41 @@ export default function SalesOrdersPage() {
           {/* Row 1: SO Number & Order Date */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-bold text-zinc-300 block mb-1">
-                Sales Order Number *
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-bold text-zinc-300">
+                  Sales Order Number *
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-950/60 text-emerald-400 border border-emerald-800/40 font-mono">
+                    Unique & Order-wise
+                  </span>
+                  <button
+                    type="button"
+                    onClick={generateNextOrderNumber}
+                    title="Refresh / Re-generate next sequence"
+                    className="p-1 rounded text-zinc-400 hover:text-emerald-400 hover:bg-zinc-800 transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
               <input
                 type="text"
                 required
-                placeholder="Enter Sales Order Number (e.g. SO-2026-0045)"
+                placeholder="Auto-generating unique order #..."
                 value={soNumber}
                 onChange={(e) => setSoNumber(e.target.value)}
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 font-mono focus:outline-none focus:border-zinc-500"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 font-mono font-bold focus:outline-none focus:border-emerald-500"
               />
             </div>
             <div>
-              <label className="text-xs font-bold text-zinc-300 block mb-1">Order Date *</label>
+              <label className="text-xs font-bold text-zinc-300 block mb-1">Sales Order Date (Generated) *</label>
               <input
                 type="date"
                 required
                 value={orderDate}
                 onChange={(e) => setOrderDate(e.target.value)}
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 font-mono focus:outline-none focus:border-zinc-500"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 font-mono font-bold focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
@@ -927,7 +1057,7 @@ export default function SalesOrdersPage() {
           {/* Row 3: PO Number & PO Date */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-bold text-zinc-300 block mb-1">PO Number *</label>
+              <label className="text-xs font-bold text-zinc-300 block mb-1">CLIENT PO NO *</label>
               <input
                 type="text"
                 required
@@ -938,12 +1068,46 @@ export default function SalesOrdersPage() {
               />
             </div>
             <div>
-              <label className="text-xs font-bold text-zinc-300 block mb-1">PO Date *</label>
+              <label className="text-xs font-bold text-zinc-300 block mb-1">PO DATE *</label>
               <input
                 type="date"
                 required
                 value={poDate}
                 onChange={(e) => setPoDate(e.target.value)}
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 font-mono focus:outline-none focus:border-zinc-500"
+              />
+            </div>
+          </div>
+
+          {/* Row 3.5: ITEM TYPE & QUOTATION/ SALES REFERENCE */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-zinc-300 block mb-1">ITEM TYPE *</label>
+              <input
+                type="text"
+                required
+                list="item-type-options"
+                placeholder="e.g. Heat Exchanger, Pressure Vessel..."
+                value={itemType}
+                onChange={(e) => setItemType(e.target.value)}
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
+              />
+              <datalist id="item-type-options">
+                <option value="Heat Exchanger" />
+                <option value="Pressure Vessel" />
+                <option value="Storage Tank" />
+                <option value="Distillation Column" />
+                <option value="Reactor" />
+                <option value="Custom Equipment" />
+              </datalist>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-zinc-300 block mb-1">QUOTATION/ SALES REFERENCE</label>
+              <input
+                type="text"
+                placeholder="e.g. QT-2026-0055"
+                value={quotationReference}
+                onChange={(e) => setQuotationReference(e.target.value)}
                 className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 font-mono focus:outline-none focus:border-zinc-500"
               />
             </div>
@@ -1314,8 +1478,9 @@ function EditOrderDrawer({
   const [customerContact, setCustomerContact] = useState("");
   const [poNumber, setPoNumber] = useState("");
   const [poDate, setPoDate] = useState("");
-  const [orderDate, setOrderDate] = useState("");
   const [productDescription, setProductDescription] = useState("");
+  const [itemType, setItemType] = useState<string>("Custom Equipment");
+  const [quotationReference, setQuotationReference] = useState<string>("");
   const [quantity, setQuantity] = useState<number>(1);
   const [unit, setUnit] = useState<string>("NOS");
   const [unitPrice, setUnitPrice] = useState<number>(0);
@@ -1330,8 +1495,9 @@ function EditOrderDrawer({
       setCustomerContact(order.customer_contact || "");
       setPoNumber(order.po_number || "");
       setPoDate(order.po_date?.split("T")[0] || "");
-      setOrderDate(order.order_date?.split("T")[0] || "");
       setProductDescription(order.product_description || order.title || "");
+      setItemType(order.item_type || "Custom Equipment");
+      setQuotationReference(order.quotation_reference || "");
       setQuantity(order.quantity || 1);
       setUnit(order.unit || "NOS");
       const price =
@@ -1360,7 +1526,9 @@ function EditOrderDrawer({
       customer_contact: customerContact.trim(),
       po_number: poNumber,
       po_date: poDate,
-      order_date: orderDate,
+      order_date: order.order_date,
+      item_type: itemType,
+      quotation_reference: quotationReference,
       title: productDescription.slice(0, 60) || order.title,
       product_description: productDescription,
       quantity,
@@ -1429,28 +1597,85 @@ function EditOrderDrawer({
       }
     >
       <form id="edit-sales-order-form" onSubmit={handleSubmit} className="space-y-4 pr-1 pb-6">
-        {/* Row 1: SO Number (Read-only) & Order Date */}
+        {/* Immutable Audit Banner */}
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-3 text-xs">
+          <div className="p-2 rounded-lg bg-amber-500/20 text-amber-400 shrink-0 mt-0.5">
+            <Lock className="w-4 h-4" />
+          </div>
+          <div className="space-y-1">
+            <span className="font-bold text-amber-300 block">
+              Permanent & Immutable Audit Records
+            </span>
+            <span className="text-zinc-400 text-[11px] leading-relaxed block">
+              Sales Order Number (<strong className="font-mono text-amber-300">{order.order_number}</strong>) aur Order Date (<strong className="font-mono text-zinc-200">{order.order_date ? formatDate(order.order_date) : (order.created_at ? formatDate(order.created_at) : "—")}</strong>) strictly locked hain aur compliance policy ke tahet system se change nahi ho sakte. Database Administrator ke bina inme koi badlav sambhav nahi hai.
+            </span>
+          </div>
+        </div>
+
+        {/* Row 1: SO Number (Locked) & Order Date (Locked) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="text-xs font-bold text-zinc-300 block mb-1">
-              Sales Order Number
-            </label>
-            <input
-              type="text"
-              disabled
-              value={order.order_number}
-              className="w-full bg-zinc-900/50 border border-zinc-800/80 rounded-xl px-3 py-2 text-xs text-zinc-400 font-mono cursor-not-allowed"
-            />
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-bold text-zinc-400">
+                Sales Order Number
+              </label>
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                <Lock className="w-2.5 h-2.5 text-amber-400" />
+                Permanently Locked
+              </span>
+            </div>
+            <div
+              onClick={() =>
+                alert(
+                  "Notice: Sales Order Number is permanently locked and cannot be changed through the system under any circumstances to preserve audit trail integrity."
+                )
+              }
+              className="relative cursor-not-allowed"
+              title="Sales Order Number cannot be changed"
+            >
+              <input
+                type="text"
+                disabled
+                readOnly
+                value={order.order_number}
+                className="w-full bg-zinc-950/80 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-amber-400 font-mono font-bold cursor-not-allowed select-none opacity-85 pointer-events-none"
+              />
+            </div>
           </div>
+
           <div>
-            <label className="text-xs font-bold text-zinc-300 block mb-1">Order Date *</label>
-            <input
-              type="date"
-              required
-              value={orderDate}
-              onChange={(e) => setOrderDate(e.target.value)}
-              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 font-mono focus:outline-none focus:border-zinc-500"
-            />
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-bold text-zinc-400">
+                Order Date
+              </label>
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                <Lock className="w-2.5 h-2.5 text-amber-400" />
+                Immutable Record
+              </span>
+            </div>
+            <div
+              onClick={() =>
+                alert(
+                  "Notice: Sales Order Date is permanently locked and cannot be changed through the system under any circumstances to preserve audit trail integrity."
+                )
+              }
+              className="relative cursor-not-allowed"
+              title="Order Date cannot be changed"
+            >
+              <input
+                type="text"
+                disabled
+                readOnly
+                value={
+                  order.order_date
+                    ? formatDate(order.order_date)
+                    : order.created_at
+                    ? formatDate(order.created_at)
+                    : "—"
+                }
+                className="w-full bg-zinc-950/80 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-300 font-mono font-bold cursor-not-allowed select-none opacity-85 pointer-events-none"
+              />
+            </div>
           </div>
         </div>
 
@@ -1490,7 +1715,7 @@ function EditOrderDrawer({
         {/* Row 3: PO Number & PO Date */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="text-xs font-bold text-zinc-300 block mb-1">PO Number *</label>
+            <label className="text-xs font-bold text-zinc-300 block mb-1">CLIENT PO NO *</label>
             <input
               type="text"
               required
@@ -1500,11 +1725,43 @@ function EditOrderDrawer({
             />
           </div>
           <div>
-            <label className="text-xs font-bold text-zinc-300 block mb-1">PO Date</label>
+            <label className="text-xs font-bold text-zinc-300 block mb-1">PO DATE</label>
             <input
               type="date"
               value={poDate}
               onChange={(e) => setPoDate(e.target.value)}
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 font-mono focus:outline-none focus:border-zinc-500"
+            />
+          </div>
+        </div>
+
+        {/* Row 3.5: ITEM TYPE & QUOTATION/ SALES REFERENCE */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-bold text-zinc-300 block mb-1">ITEM TYPE *</label>
+            <input
+              type="text"
+              required
+              list="edit-item-type-options"
+              value={itemType}
+              onChange={(e) => setItemType(e.target.value)}
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
+            />
+            <datalist id="edit-item-type-options">
+              <option value="Heat Exchanger" />
+              <option value="Pressure Vessel" />
+              <option value="Storage Tank" />
+              <option value="Distillation Column" />
+              <option value="Reactor" />
+              <option value="Custom Equipment" />
+            </datalist>
+          </div>
+          <div>
+            <label className="text-xs font-bold text-zinc-300 block mb-1">QUOTATION/ SALES REFERENCE</label>
+            <input
+              type="text"
+              value={quotationReference}
+              onChange={(e) => setQuotationReference(e.target.value)}
               className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 font-mono focus:outline-none focus:border-zinc-500"
             />
           </div>
@@ -1551,7 +1808,7 @@ function EditOrderDrawer({
             </select>
           </div>
           <div>
-            <label className="text-xs font-bold text-zinc-300 block mb-1">Unit Price ($) *</label>
+            <label className="text-xs font-bold text-zinc-300 block mb-1">Unit Price (₹) *</label>
             <input
               type="number"
               min="0"

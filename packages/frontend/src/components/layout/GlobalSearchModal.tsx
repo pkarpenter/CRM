@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Search, ShoppingCart, Users, Layers, Compass, ArrowRight, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 import api from "@/lib/api";
 import { MOCK_SALES_ORDERS, MOCK_CUSTOMERS } from "@/lib/mockData";
 
@@ -89,7 +89,7 @@ export function GlobalSearchModal({
             id: o.id,
             type: "order",
             title: `${o.order_number} — ${o.title}`,
-            subtitle: `Status: ${o.status} | Value: $${o.total_amount.toLocaleString()}`,
+            subtitle: `Status: ${o.status} | Value: ${formatCurrency(o.total_amount)}`,
             href: `/sales-orders/${o.id}`,
           });
         });

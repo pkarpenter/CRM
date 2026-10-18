@@ -88,6 +88,8 @@ export interface SalesOrder {
   current_delivery_date?: string;
   required_delivery_date?: string;
   sales_person?: string;
+  quotation_reference?: string;
+  item_type?: string;
   special_instructions?: string;
   attachment_name?: string;
   revision_count: number;
@@ -176,10 +178,13 @@ export interface Drawing {
   id: string;
   sales_order_id?: string;
   sales_order_number?: string;
+  sales_order_date?: string;
   drawing_number: string;
   title: string;
   description?: string;
   customer_name?: string;
+  customer_po_number?: string;
+  item_type?: string;
   product_description?: string;
   quantity?: number;
   assigned_to?: string;
@@ -260,6 +265,7 @@ export interface StockSummary {
   available: number;
   minimum_stock: number;
   is_low_stock: boolean;
+  reserved_orders?: string[];
 }
 
 export interface PurchaseRequest {
@@ -342,6 +348,8 @@ export interface StoreCheckItem {
   item_number?: number | string;
   order_id?: string;
   order_number?: string;
+  order_date?: string;
+  sales_order_date?: string;
   customer_name?: string;
   bom_id?: string;
   bom_number?: string;
@@ -389,6 +397,8 @@ export interface MaterialReservation {
   material_name?: string;
   sales_order_id: string;
   sales_order_number?: string;
+  order_number?: string;
+  customer_name?: string;
   bom_item_id?: string;
   reserved_quantity: number;
   issued_quantity: number;
@@ -433,6 +443,7 @@ export interface MaterialShortageItem {
   pr_number: string;
   sales_order_id?: string | null;
   sales_order_number?: string | null;
+  sales_order_date?: string | null;
   customer_id?: string | null;
   customer_name?: string | null;
   is_manual?: boolean;
@@ -538,6 +549,7 @@ export interface PurchaseOrderItem {
     name: string;
     grade?: string;
     size?: string;
+    category_name?: string;
   };
 }
 
@@ -548,7 +560,14 @@ export interface PurchaseOrder {
   supplier_id: string;
   sales_order_id?: string | null;
   sales_order_number?: string;
+  sales_order_date?: string;
   requirement_id?: string | null;
+  requirement?: {
+    id: string;
+    pr_number?: string;
+  };
+  indent_number?: string;
+  item_type?: string;
   status: "PO_PENDING" | "PO_RELEASED" | "IN_TRANSIT" | "RECEIVED" | "CANCELLED" | string;
   order_date: string;
   expected_delivery_date?: string | null;

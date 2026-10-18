@@ -1231,78 +1231,21 @@ export default function DesignPage() {
   // AG-GRID Column Definitions with Interactive Status Dropdown
   const columnDefs = useMemo<ColDef<Drawing>[]>(
     () => [
+      // 1. SR NO
       {
-        headerName: "Drawing # & Revision",
-        field: "drawing_number",
+        headerName: "SR NO",
         pinned: "left",
-        width: 210,
-        cellRenderer: (params: any) => {
-          const row = params.data as Drawing;
-          if (!row) return null;
-          return (
-            <div className="flex items-center gap-2 h-full py-1">
-              <span className="font-mono text-xs font-extrabold text-violet-400">
-                {row.drawing_number}
-              </span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-950/60 text-violet-300 border border-violet-800/40">
-                {row.current_revision || "Rev A"}
-              </span>
-            </div>
-          );
-        },
+        width: 75,
+        headerClass: "text-center",
+        cellClass: "text-center flex items-center justify-center font-mono text-zinc-400 font-bold text-xs",
+        valueGetter: (params) => (params.node?.rowIndex ?? 0) + 1,
       },
+      // 2. SALES ORDER NO
       {
-        headerName: "Status",
-        field: "status",
-        width: 160,
-        cellRenderer: (params: any) => {
-          const row = params.data as Drawing;
-          if (!row) return null;
-          const currentStatus = (row.status as DrawingStatus) || "Pending";
-
-          return (
-            <div className="flex items-center h-full py-1" onClick={(e) => e.stopPropagation()}>
-              <div className="relative w-full">
-                <select
-                  value={currentStatus}
-                  onChange={(e) => handleQuickStatusChange(row.id, e.target.value as DrawingStatus)}
-                  className={`w-full appearance-none pl-3 pr-7 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-violet-400 ${getStatusBadgeStyle(
-                    currentStatus
-                  )}`}
-                >
-                  {DRAWING_STATUSES.map((st) => (
-                    <option key={st} value={st} className="bg-slate-900 text-slate-100 font-medium text-xs">
-                      {st}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none opacity-80" />
-              </div>
-            </div>
-          );
-        },
-      },
-      {
-        headerName: "Drawing Title & Scope",
-        field: "title",
-        width: 250,
-        cellRenderer: (params: any) => {
-          const row = params.data as Drawing;
-          if (!row) return null;
-          return (
-            <div className="flex flex-col justify-center h-full py-1 leading-snug">
-              <span className="font-bold text-zinc-100 truncate">{row.title}</span>
-              <span className="text-[11px] text-zinc-400 truncate">
-                {row.product_description || row.description || "CAD Drawing & Specifications"}
-              </span>
-            </div>
-          );
-        },
-      },
-      {
-        headerName: "Sales Order No.",
+        headerName: "SALES ORDER NO",
         field: "sales_order_number",
-        width: 150,
+        pinned: "left",
+        width: 155,
         cellRenderer: (params: any) => {
           const row = params.data as Drawing;
           const val = row?.sales_order_number || row?.sales_order_id || "—";
@@ -1314,28 +1257,128 @@ export default function DesignPage() {
           );
         },
       },
+      // 3. SO DATE (Sales Order Date)
       {
-        headerName: "Customer",
+        headerName: "SO DATE",
+        field: "sales_order_date" as any,
+        width: 130,
+        cellRenderer: (params: any) => {
+          const row = params.data as Drawing;
+          const matchedSo = salesOrders.find(
+            (so) => so.id === row?.sales_order_id || so.order_number === row?.sales_order_number
+          );
+          const dateVal = row?.sales_order_date || matchedSo?.order_date || matchedSo?.created_at || row?.created_at;
+          return (
+            <div className="flex items-center gap-1.5 h-full text-zinc-300 font-mono text-xs">
+              <Calendar className="w-3.5 h-3.5 text-blue-400/80 shrink-0" />
+              <span>{formatDate(dateVal)}</span>
+            </div>
+          );
+        },
+      },
+      // 4. CUSTOMER NAME
+      {
+        headerName: "CUSTOMER NAME",
         field: "customer_name",
-        width: 190,
-        cellRenderer: (params: any) => (
-          <span className="text-zinc-200 font-medium truncate block py-2">
-            {params.value || "Apex Engineering Ltd"}
-          </span>
-        ),
+        width: 185,
+        cellRenderer: (params: any) => {
+          const row = params.data as Drawing;
+          const linked = getLinkedOrder(row?.sales_order_id, row?.sales_order_number);
+          const name = row?.customer_name || linked?.customer_name || "Commercial Client";
+          return (
+            <span className="text-zinc-200 font-medium truncate block py-2" title={name}>
+              {name}
+            </span>
+          );
+        },
       },
+      // 5. CUSTOMER PO NO.
       {
-        headerName: "Qty",
+        headerName: "CUSTOMER PO NO.",
+        field: "customer_po_number" as any,
+        width: 160,
+        cellRenderer: (params: any) => {
+          const row = params.data as Drawing;
+          const linked = getLinkedOrder(row?.sales_order_id, row?.sales_order_number);
+          const po = (row as any)?.customer_po_number || linked?.po_number || "—";
+          return (
+            <span className="font-mono text-xs font-bold text-zinc-300 truncate block py-2">
+              {po}
+            </span>
+          );
+        },
+      },
+      // 6. PROJECT DETAILS
+      {
+        headerName: "PROJECT DETAILS",
+        field: "title",
+        minWidth: 260,
+        flex: 2,
+        cellRenderer: (params: any) => {
+          const row = params.data as Drawing;
+          if (!row) return null;
+          return (
+            <div className="flex flex-col justify-center h-full py-1 leading-snug">
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-xs font-bold text-violet-400">{row.drawing_number}</span>
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-violet-950/60 text-violet-300 border border-violet-800/40">
+                  {row.current_revision || "Rev A"}
+                </span>
+              </div>
+              <span className="font-bold text-zinc-100 truncate text-xs mt-0.5" title={row.title}>{row.title}</span>
+              <span className="text-[11px] text-zinc-400 truncate" title={row.product_description || row.description}>
+                {row.product_description || row.description || "CAD Drawing & Specifications"}
+              </span>
+            </div>
+          );
+        },
+      },
+      // 7. ITEM TYPE
+      {
+        headerName: "ITEM TYPE",
+        field: "item_type" as any,
+        width: 155,
+        cellRenderer: (params: any) => {
+          const row = params.data as Drawing;
+          const linked = getLinkedOrder(row?.sales_order_id, row?.sales_order_number);
+          const val =
+            (row as any)?.item_type ||
+            (linked as any)?.specifications ||
+            (row.title?.toLowerCase().includes("vessel")
+              ? "Pressure Vessel"
+              : row.title?.toLowerCase().includes("exchanger")
+              ? "Heat Exchanger"
+              : row.title?.toLowerCase().includes("tank")
+              ? "Storage Tank"
+              : "Custom Equipment");
+          return (
+            <div className="flex items-center h-full">
+              <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-violet-950/60 text-violet-300 border border-violet-800/40 truncate">
+                {val}
+              </span>
+            </div>
+          );
+        },
+      },
+      // 8. QTY
+      {
+        headerName: "QTY",
         field: "quantity",
-        width: 80,
-        cellRenderer: (params: any) => (
-          <span className="font-bold text-zinc-100 text-xs py-2 block">
-            {params.value || 1}
-          </span>
-        ),
+        width: 90,
+        cellRenderer: (params: any) => {
+          const row = params.data as Drawing;
+          const linked = getLinkedOrder(row?.sales_order_id, row?.sales_order_number);
+          const qty = row?.quantity || linked?.quantity || 1;
+          return (
+            <span className="font-mono font-bold text-zinc-100 text-xs py-2 block">
+              {qty} NOS
+            </span>
+          );
+        },
       },
+      // 9. ASSIGNED PERSON
       {
-        headerName: "Assigned Designer",
+        headerName: "ASSIGNED PERSON",
         field: "assigned_to",
         width: 180,
         cellRenderer: (params: any) => (
@@ -1345,19 +1388,21 @@ export default function DesignPage() {
           </div>
         ),
       },
+      // 10. ASSIGNED DATE
       {
-        headerName: "Start Date",
+        headerName: "ASSIGNED DATE",
         field: "design_start_date",
-        width: 125,
+        width: 130,
         cellRenderer: (params: any) => (
-          <div className="flex items-center gap-1.5 font-mono text-zinc-300 text-xs py-2" title="Start date is locked on creation and cannot be changed">
+          <div className="flex items-center gap-1.5 font-mono text-zinc-300 text-xs py-2" title="Design Start / Assignment Date">
             <Lock className="w-3 h-3 text-zinc-500 shrink-0" />
             <span>{formatDate(params.value)}</span>
           </div>
         ),
       },
+      // 11. TARGETED DATE
       {
-        headerName: "Target Date",
+        headerName: "TARGETED DATE",
         field: "target_completion_date",
         width: 140,
         cellRenderer: (params: any) => {
@@ -1463,7 +1508,38 @@ export default function DesignPage() {
         },
       },
       {
-        headerName: "Vault Files",
+        headerName: "STATUS",
+        field: "status",
+        width: 160,
+        cellRenderer: (params: any) => {
+          const row = params.data as Drawing;
+          if (!row) return null;
+          const currentStatus = (row.status as DrawingStatus) || "Pending";
+
+          return (
+            <div className="flex items-center h-full py-1" onClick={(e) => e.stopPropagation()}>
+              <div className="relative w-full">
+                <select
+                  value={currentStatus}
+                  onChange={(e) => handleQuickStatusChange(row.id, e.target.value as DrawingStatus)}
+                  className={`w-full appearance-none pl-3 pr-7 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-violet-400 ${getStatusBadgeStyle(
+                    currentStatus
+                  )}`}
+                >
+                  {DRAWING_STATUSES.map((st) => (
+                    <option key={st} value={st} className="bg-slate-900 text-slate-100 font-medium text-xs">
+                      {st}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none opacity-80" />
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        headerName: "VAULT FILES",
         width: 110,
         cellRenderer: (params: any) => {
           const row = params.data as Drawing;
@@ -1477,9 +1553,11 @@ export default function DesignPage() {
         },
       },
       {
-        headerName: "Actions",
+        headerName: "ACTIONS",
         pinned: "right",
         width: 85,
+        headerClass: "text-center",
+        cellClass: "flex items-center justify-center",
         cellRenderer: (params: any) => {
           const row = params.data as Drawing;
           if (!row) return null;
@@ -1506,7 +1584,7 @@ export default function DesignPage() {
         },
       },
     ],
-    [drawings]
+    [drawings, salesOrders]
   );
 
   const defaultColDef = useMemo<ColDef>(

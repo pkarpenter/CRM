@@ -20,7 +20,22 @@ class SalesOrderRepository:
             select(func.coalesce(func.max(SalesOrder.sequence_number), 0))
             .where(func.extract("year", SalesOrder.created_at) == year)
         )
-        current = result.scalar_one()
+        current = result.scalar_one() or 0
+
+        # Also inspect existing order_number pattern SO-{year}-% to guarantee order-wise sequence
+        pattern = f"SO-{year}-%"
+        ord_res = await self.db.execute(
+            select(SalesOrder.order_number).where(SalesOrder.order_number.like(pattern))
+        )
+        for (ord_no,) in ord_res.all():
+            if not ord_no:
+                continue
+            parts = ord_no.split("-")
+            if len(parts) >= 3 and parts[-1].isdigit():
+                num = int(parts[-1])
+                if num > current and num < 9000:
+                    current = num
+
         return current + 1
 
     async def get_by_id(self, order_id: str, load_items: bool = True) -> Optional[SalesOrder]:

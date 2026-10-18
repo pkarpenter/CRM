@@ -62,6 +62,18 @@ class SalesOrderService:
             date_to=date_to,
         )
 
+    async def get_next_order_number(self) -> dict:
+        now = datetime.now(timezone.utc)
+        year = now.year
+        seq = await self.repo.get_next_sequence(year)
+        order_number = f"SO-{year}-{seq:04d}"
+        return {
+            "order_number": order_number,
+            "order_date": now.strftime("%Y-%m-%d"),
+            "sequence": seq,
+            "year": year,
+        }
+
     async def create_order(self, data: SalesOrderCreate, created_by: str) -> SalesOrder:
         customer = None
         if data.customer_id:
@@ -105,6 +117,15 @@ class SalesOrderService:
         order_number = (data.order_number or "").strip()
         if not order_number:
             order_number = f"SO-{year}-{seq:04d}"
+        else:
+            try:
+                parts = order_number.split("-")
+                if len(parts) >= 3 and parts[-1].isdigit():
+                    parsed_seq = int(parts[-1])
+                    if parsed_seq >= seq:
+                        seq = parsed_seq
+            except Exception:
+                pass
 
         order_status = data.status or OrderStatus.DRAFT
 
@@ -180,6 +201,16 @@ class SalesOrderService:
         order = await self.get_order(order_id)
         now = datetime.now(timezone.utc)
 
+        dumped = data.model_dump(exclude_unset=True)
+        if "order_number" in dumped or "order_date" in dumped:
+            field_name = "Sales Order Number" if "order_number" in dumped else "Sales Order Date"
+            raise ValidationError(
+                f"{field_name} is a permanent, immutable audit record and cannot be changed through the system under any circumstances. "
+                "This record is locked to guarantee regulatory and workflow integrity. "
+                "If an adjustment is strictly required, please contact your Database Administrator directly.",
+                details={"field": "order_number" if "order_number" in dumped else "order_date"},
+            )
+
         # Update customer info if provided
         if (data.customer_name or data.customer_contact) and order.customer:
             if data.customer_name:
@@ -190,7 +221,9 @@ class SalesOrderService:
                 order.customer.mobile = data.customer_contact.strip()
 
         changed_fields = []
-        for k, v in data.model_dump(exclude_unset=True).items():
+        for k, v in dumped.items():
+            if k in ("order_number", "order_date"):
+                continue
             if k not in ("customer_name", "customer_contact") and hasattr(order, k):
                 old_val = getattr(order, k)
                 if old_val != v:

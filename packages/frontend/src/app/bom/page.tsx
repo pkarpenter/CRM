@@ -1608,95 +1608,151 @@ export default function BOMPage() {
 
   const columnDefs = useMemo<ColDef<BOMItem>[]>(
     () => [
+      // 1. SR NO.
       {
-        headerName: "Item #",
-        field: "item_number",
-        width: 85,
+        headerName: "SR NO.",
+        width: 75,
         pinned: "left",
-        cellClass: "font-mono text-zinc-400 font-semibold flex items-center justify-center",
         headerClass: "text-center",
+        cellClass: "font-mono text-zinc-400 font-bold flex items-center justify-center text-xs",
+        valueGetter: (params) => (params.node?.rowIndex ?? 0) + 1,
       },
+      // 2. SALES ORDER NO
       {
-        headerName: "Component Description",
-        field: "component_description",
-        minWidth: 200,
-        flex: 2,
-        cellClass: "font-semibold text-zinc-100 flex items-center",
-        valueGetter: (params) => params.data?.component_description || params.data?.description || "—",
-      },
-      {
-        headerName: "Part Number",
-        field: "part_number",
-        width: 140,
-        cellRenderer: (params: any) => (
-          <span className="font-mono font-medium text-amber-400 flex items-center h-full">
-            {params.value || "—"}
+        headerName: "SALES ORDER NO",
+        width: 145,
+        pinned: "left",
+        cellRenderer: () => (
+          <span className="font-mono font-bold text-sky-400 text-xs flex items-center h-full">
+            {selectedOrder?.order_number || "—"}
           </span>
         ),
       },
+      // 3. SO DATE (Sales Order Date)
       {
-        headerName: "Material",
+        headerName: "SO DATE",
+        width: 130,
+        cellRenderer: () => (
+          <div className="flex items-center gap-1.5 h-full font-mono text-xs text-zinc-300">
+            <Calendar className="w-3.5 h-3.5 text-emerald-400/80 shrink-0" />
+            <span>{formatDate(selectedOrder?.order_date || selectedOrder?.created_at)}</span>
+          </div>
+        ),
+      },
+      // 4. DRAWING NUMBER
+      {
+        headerName: "DRAWING NUMBER",
+        width: 170,
+        cellRenderer: () => (
+          <div className="flex items-center gap-1.5 h-full font-mono text-xs text-violet-400 font-bold">
+            <Layers className="w-3.5 h-3.5 text-violet-400/80 shrink-0" />
+            <span>{selectedDrawing?.drawing_number || "—"}</span>
+            {selectedDrawing?.current_revision && (
+              <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-violet-950/60 text-violet-300 border border-violet-800/40">
+                {selectedDrawing.current_revision}
+              </span>
+            )}
+          </div>
+        ),
+      },
+      // 5. ITEM NAME
+      {
+        headerName: "ITEM NAME",
+        field: "component_description",
+        minWidth: 220,
+        flex: 2,
+        cellClass: "font-semibold text-zinc-100 flex items-center text-xs",
+        valueGetter: (params) => params.data?.component_description || params.data?.description || "—",
+      },
+      // 6. ITEM MOC (Material of Construction)
+      {
+        headerName: "ITEM MOC",
         field: "material_name",
         minWidth: 170,
         flex: 1.5,
         cellRenderer: (params: any) => {
           const item = params.data;
           if (!item) return null;
+          const mocText = [item.material_name, item.grade].filter(Boolean).join(" - ") || item.material_code || "—";
           return (
             <div className="flex flex-col justify-center leading-tight py-1">
-              <span className="font-semibold text-zinc-200 truncate">
-                {item.material_name || "Custom Material"}
+              <span className="font-semibold text-zinc-200 text-xs truncate">
+                {mocText}
               </span>
-              {item.material_code && (
-                <span className="font-mono text-[10px] text-zinc-500 truncate">{item.material_code}</span>
+              {item.material_code && item.material_name && (
+                <span className="font-mono text-[10px] text-zinc-400 truncate">{item.material_code}</span>
               )}
             </div>
           );
         },
       },
+      // 7. PART NUMBER
       {
-        headerName: "Grade",
-        field: "grade",
-        width: 110,
-        cellRenderer: (params: any) =>
-          params.value ? (
-            <div className="flex items-center h-full">
-              <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono text-[11px] border border-zinc-700/60">
-                {params.value}
-              </span>
-            </div>
-          ) : (
-            <span className="text-zinc-500 flex items-center h-full">—</span>
-          ),
+        headerName: "PART NUMBER",
+        field: "part_number",
+        width: 135,
+        cellRenderer: (params: any) => (
+          <span className="font-mono font-medium text-amber-400 text-xs flex items-center h-full">
+            {params.value || "—"}
+          </span>
+        ),
       },
+      // 8. REQUIRED QTY
       {
-        headerName: "Required Qty",
+        headerName: "REQUIRED QTY",
         field: "required_quantity",
-        width: 125,
+        width: 130,
         headerClass: "text-right",
-        cellClass: "font-mono font-bold text-zinc-100 flex items-center justify-end text-sm pr-4",
+        cellClass: "font-mono font-bold text-zinc-100 flex items-center justify-end text-xs pr-3",
         valueGetter: (params) => Number(params.data?.required_quantity ?? (params.data as any)?.quantity ?? 0),
-        valueFormatter: (params) => `${params.value ?? 0}`,
+        cellRenderer: (params: any) => {
+          const qty = params.value ?? 0;
+          const unit = params.data?.unit || "NOS";
+          return (
+            <span>
+              {qty} <span className="text-[10px] text-zinc-400 font-normal">{unit}</span>
+            </span>
+          );
+        },
       },
+      // 9. STOCK AVAILABLE QTY
       {
-        headerName: "Unit",
-        field: "unit",
-        width: 90,
-        cellClass: "font-mono text-zinc-400 flex items-center justify-center",
-        headerClass: "text-center",
-        valueFormatter: (params) => params.value || "NOS",
-      },
-      {
-        headerName: "Available Store Stock",
+        headerName: "STOCK AVAILABLE QTY",
         field: "available_stock",
-        width: 165,
+        width: 175,
         headerClass: "text-right",
-        cellClass: "font-mono font-semibold text-emerald-400 flex items-center justify-end text-sm pr-4",
-        valueGetter: (params) => Number(params.data?.available_stock ?? params.data?.on_hand ?? 0),
-        valueFormatter: (params) => `${params.value ?? 0}`,
+        cellRenderer: (params: any) => {
+          const avail = Number(params.data?.available_stock ?? params.data?.on_hand ?? 0);
+          const req = Number(params.data?.required_quantity ?? (params.data as any)?.quantity ?? 0);
+          const isShortage = avail < req;
+          const unit = params.data?.unit || "NOS";
+          return (
+            <div className="flex items-center justify-end gap-1.5 h-full font-mono text-xs pr-3">
+              <span className={isShortage ? "text-amber-400 font-bold" : "text-emerald-400 font-bold"}>
+                {avail}
+              </span>
+              <span className="text-[10px] text-zinc-400 font-normal">{unit}</span>
+              {isShortage && (
+                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-950/60 text-amber-400 border border-amber-800/40">
+                  Short {req - avail}
+                </span>
+              )}
+            </div>
+          );
+        },
       },
+      // 10. REMARK
       {
-        headerName: "Item Approval",
+        headerName: "REMARK",
+        field: "remarks",
+        minWidth: 140,
+        flex: 1,
+        cellClass: "text-zinc-400 text-xs truncate flex items-center",
+        valueFormatter: (params) => params.value || "—",
+      },
+      // 11. ITEM APPROVAL
+      {
+        headerName: "ITEM APPROVAL",
         field: "status",
         width: 175,
         headerClass: "text-center",
@@ -1750,17 +1806,10 @@ export default function BOMPage() {
           );
         },
       },
+      // 12. ACTIONS
       {
-        headerName: "Remarks",
-        field: "remarks",
-        minWidth: 130,
-        flex: 1,
-        cellClass: "text-zinc-400 text-[11px] truncate flex items-center",
-        valueFormatter: (params) => params.value || "—",
-      },
-      {
-        headerName: "Actions",
-        width: 90,
+        headerName: "ACTIONS",
+        width: 85,
         pinned: "right",
         cellClass: "flex items-center justify-center overflow-visible",
         headerClass: "text-center",
@@ -1786,6 +1835,8 @@ export default function BOMPage() {
     [
       isDrawingApproved,
       currentBom?.status,
+      selectedOrder,
+      selectedDrawing,
       handleOpenEditItem,
       handleOpenDeleteConfirm,
       handleOpenItemLogs,
@@ -1972,40 +2023,33 @@ export default function BOMPage() {
     }
 
     const headers = [
-      "Item No",
-      "Sales Order No",
-      "Drawing No",
-      "BOM No",
-      "Component Description",
-      "Part Number",
-      "Material Code",
-      "Material Name",
-      "Material Grade",
-      "Size",
-      "Quantity Required",
-      "Unit",
-      "Available Stock",
-      "Shortage Quantity",
-      "Remarks",
+      "SR NO.",
+      "SALES ORDER NO",
+      "SO DATE",
+      "DRAWING NUMBER",
+      "ITEM NAME",
+      "ITEM MOC",
+      "PART NUMBER",
+      "REQUIRED QTY",
+      "STOCK AVAILABLE QTY",
+      "REMARK",
     ];
 
-    const rows = currentBom.items.map((it) => [
-      it.item_number,
-      `"${selectedOrder?.order_number || ""}"`,
-      `"${selectedDrawing?.drawing_number || ""}"`,
-      `"${currentBom.bom_number}"`,
-      `"${it.component_description || ""}"`,
-      `"${it.part_number || ""}"`,
-      `"${it.material_code || ""}"`,
-      `"${it.material_name || ""}"`,
-      `"${it.grade || ""}"`,
-      `"${it.size || ""}"`,
-      it.required_quantity,
-      `"${it.unit || "NOS"}"`,
-      it.available_stock || 0,
-      it.shortage || 0,
-      `"${it.remarks || ""}"`,
-    ]);
+    const rows = currentBom.items.map((it, idx) => {
+      const mocText = [it.material_name, it.grade].filter(Boolean).join(" - ") || it.material_code || "";
+      return [
+        idx + 1,
+        `"${selectedOrder?.order_number || ""}"`,
+        `"${formatDate(selectedOrder?.order_date || selectedOrder?.created_at)}"`,
+        `"${selectedDrawing?.drawing_number || ""}"`,
+        `"${it.component_description || it.description || ""}"`,
+        `"${mocText}"`,
+        `"${it.part_number || ""}"`,
+        it.required_quantity,
+        it.available_stock || 0,
+        `"${it.remarks || ""}"`,
+      ];
+    });
 
     const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
     const encodedUri = encodeURI(csvContent);
@@ -2162,6 +2206,11 @@ export default function BOMPage() {
           </select>
         </div>
         <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400">
+          <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 font-mono">
+            <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>SO Date:</span>
+            <strong className="text-emerald-400 font-bold">{formatDate(selectedOrder?.order_date || selectedOrder?.created_at)}</strong>
+          </span>
           <span>Customer: <strong className="text-zinc-200">{selectedOrder?.customer_name || "N/A"}</strong></span>
           <span>Qty: <strong className="text-zinc-200">{selectedOrder?.quantity || 1}</strong></span>
           {selectedDrawing?.drawing_number && (

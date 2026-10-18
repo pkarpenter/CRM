@@ -5,14 +5,18 @@ Inventory Module — Repository Layer
 from typing import Optional
 from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.modules.inventory.models import (
     MaterialIssue,
     MaterialReceipt,
     MaterialReservation,
     StockLedger,
+    StoreCheck,
+    StoreCheckItem,
 )
 from app.modules.masters.models import Material, MaterialCategory, Unit
+from app.modules.sales_orders.models import SalesOrder
 
 
 class InventoryRepository:
@@ -52,23 +56,37 @@ class InventoryRepository:
 
     async def list_reservations(
         self,
-        material_id: Optional[str] = None,
         sales_order_id: Optional[str] = None,
+        material_id: Optional[str] = None,
         status: Optional[str] = None,
-    ) -> list[MaterialReservation]:
-        query = select(MaterialReservation)
-        if material_id:
-            query = query.where(MaterialReservation.material_id == material_id)
+        offset: int = 0,
+        limit: int = 50,
+    ) -> tuple[list[MaterialReservation], int]:
+        query = select(MaterialReservation).options(
+            selectinload(MaterialReservation.sales_order).selectinload(SalesOrder.customer),
+            selectinload(MaterialReservation.material),
+        )
         if sales_order_id:
             query = query.where(MaterialReservation.sales_order_id == sales_order_id)
+        if material_id:
+            query = query.where(MaterialReservation.material_id == material_id)
         if status:
             query = query.where(MaterialReservation.status == status)
-        result = await self.db.execute(query.order_by(MaterialReservation.created_at.desc()))
-        return list(result.scalars().all())
+
+        count_query = select(func.count()).select_from(query.subquery())
+        total = (await self.db.execute(count_query)).scalar_one()
+
+        result = await self.db.execute(
+            query.order_by(MaterialReservation.created_at.desc()).offset(offset).limit(limit)
+        )
+        return list(result.scalars().all()), total
 
     async def get_reservation(self, res_id: str) -> Optional[MaterialReservation]:
         result = await self.db.execute(
-            select(MaterialReservation).where(MaterialReservation.id == res_id)
+            select(MaterialReservation).options(
+                selectinload(MaterialReservation.sales_order).selectinload(SalesOrder.customer),
+                selectinload(MaterialReservation.material),
+            ).where(MaterialReservation.id == res_id)
         )
         return result.scalar_one_or_none()
 
@@ -103,7 +121,10 @@ class InventoryRepository:
         offset: int = 0,
         limit: int = 20,
     ) -> tuple[list[MaterialIssue], int]:
-        query = select(MaterialIssue)
+        query = select(MaterialIssue).options(
+            selectinload(MaterialIssue.sales_order).selectinload(SalesOrder.customer),
+            selectinload(MaterialIssue.material),
+        )
         if sales_order_id:
             query = query.where(MaterialIssue.sales_order_id == sales_order_id)
         if material_id:
@@ -111,4 +132,29 @@ class InventoryRepository:
         count_query = select(func.count()).select_from(query.subquery())
         total = (await self.db.execute(count_query)).scalar_one()
         result = await self.db.execute(query.order_by(MaterialIssue.issued_date.desc()).offset(offset).limit(limit))
+        return list(result.scalars().all()), total
+
+    async def list_store_checks(
+        self,
+        sales_order_id: Optional[str] = None,
+        status: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> tuple[list[StoreCheck], int]:
+        query = select(StoreCheck).options(
+            selectinload(StoreCheck.items).selectinload(StoreCheckItem.material),
+            selectinload(StoreCheck.items).selectinload(StoreCheckItem.bom_item),
+            selectinload(StoreCheck.sales_order).selectinload(SalesOrder.customer),
+            selectinload(StoreCheck.bom_header),
+        ).where(StoreCheck.is_deleted.is_(False))
+        if sales_order_id:
+            query = query.where(StoreCheck.sales_order_id == sales_order_id)
+        if status:
+            query = query.where(StoreCheck.status == status)
+
+        count_query = select(func.count()).select_from(query.subquery())
+        total = (await self.db.execute(count_query)).scalar_one()
+        result = await self.db.execute(
+            query.order_by(StoreCheck.created_at.desc()).offset(offset).limit(limit)
+        )
         return list(result.scalars().all()), total
