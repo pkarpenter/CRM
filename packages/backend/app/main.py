@@ -40,10 +40,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         print("\n\033[1;32m✔ Connected to the database (Pool warmed up)\033[0m\n", flush=True)
         logger.info("database_connected", message="✔ Connected to the database (Pool warmed up)")
 
-        # Auto-create tables in development / test environments if needed
-        if settings.is_development:
+        # Ensure all database tables exist (idempotent CREATE TABLE IF NOT EXISTS)
+        try:
             await create_all_tables()
             logger.info("database_tables_verified")
+        except Exception as table_err:
+            print(f"\n\033[1;33m⚠ Table verification warning: {table_err}\033[0m\n", flush=True)
+            logger.warning("database_tables_init_warning", error=str(table_err))
     except Exception as e:
         print(f"\n\033[1;31m✖ Failed to connect to the database: {e}\033[0m\n", flush=True)
         logger.warning("database_initialization_warning", error=str(e))
