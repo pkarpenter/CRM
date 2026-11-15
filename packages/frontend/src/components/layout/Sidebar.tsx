@@ -28,7 +28,7 @@ import {
   LogOut,
   FileText,
   History,
-  Receipt,
+  CalendarRange,
 } from "lucide-react";
 
 interface NavItem {
@@ -118,11 +118,6 @@ export function Sidebar() {
           icon: FileText,
         },
         {
-          label: "Supplier Quotations",
-          href: "/purchase?tab=quotations",
-          icon: Receipt,
-        },
-        {
           label: "Activity & Audit Logs",
           href: "/purchase?tab=logs",
           icon: History,
@@ -130,15 +125,27 @@ export function Sidebar() {
       ],
     },
     {
-      title: "Manufacturing & QC",
+      title: "Production Department",
       items: [
         {
-          label: "Shopfloor Production",
-          href: "/production",
+          label: "Planning",
+          href: "/production?tab=planning",
+          icon: CalendarRange,
+          badge: "Module 7",
+          badgeVariant: "warning",
+        },
+        {
+          label: "Execution",
+          href: "/production?tab=execution",
           icon: Hammer,
-          badge: 8,
+          badge: "Live",
           badgeVariant: "default",
         },
+      ],
+    },
+    {
+      title: "Quality & Dispatch",
+      items: [
         {
           label: "Quality Control (QC)",
           href: "/qc",
@@ -223,10 +230,18 @@ export function Sidebar() {
             <div className="space-y-0.5">
               {sec.items.map((item) => {
                 const Icon = item.icon;
-                const isActive =
-                  item.href === "/dashboard"
-                    ? pathname === "/dashboard"
-                    : pathname.startsWith(item.href);
+                let isActive = false;
+                if (item.href.includes("?tab=")) {
+                  const [base, query] = item.href.split("?");
+                  const tabParam = new URLSearchParams(query).get("tab");
+                  const currentSearch = typeof window !== "undefined" ? window.location.search : "";
+                  const currentTab = new URLSearchParams(currentSearch).get("tab") || "planning";
+                  isActive = pathname === base && currentTab === tabParam;
+                } else if (item.href === "/dashboard") {
+                  isActive = pathname === "/dashboard";
+                } else {
+                  isActive = pathname.startsWith(item.href);
+                }
 
                 return (
                   <Link

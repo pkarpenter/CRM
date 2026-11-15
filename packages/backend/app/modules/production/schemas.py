@@ -14,6 +14,7 @@ class ProductionPlanBase(BaseModel):
     planned_start_date: Optional[datetime] = None
     planned_end_date: Optional[datetime] = None
     assigned_to: Optional[str] = None
+    department: Optional[str] = None
     quantity: int = Field(default=1, ge=1)
     remarks: Optional[str] = None
 
@@ -26,6 +27,9 @@ class ProductionPlanUpdate(BaseModel):
     revised_delivery_date: Optional[datetime] = None
     planned_start_date: Optional[datetime] = None
     planned_end_date: Optional[datetime] = None
+    actual_start_date: Optional[datetime] = None
+    actual_end_date: Optional[datetime] = None
+    department: Optional[str] = None
     assigned_to: Optional[str] = None
     remarks: Optional[str] = None
     status: Optional[str] = None
@@ -38,6 +42,13 @@ class ProductionPlanResponse(ProductionPlanBase):
     actual_start_date: Optional[datetime] = None
     actual_end_date: Optional[datetime] = None
     created_at: datetime
+
+    # Enriched sales order & customer context
+    sales_order_number: Optional[str] = None
+    customer_name: Optional[str] = None
+    product_description: Optional[str] = None
+    priority: Optional[str] = None
+    assigned_user_name: Optional[str] = None
 
     class Config:
         from_attributes = True

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload, selectinload, raiseload
 
 from app.modules.customers.models import Customer
 from app.modules.masters.models import Material, Supplier
@@ -123,22 +123,22 @@ class PurchaseRepository:
         offset: int = 0,
         limit: int = 50,
     ) -> tuple[list[PurchaseRequirementItem], int]:
-        query = (
+        base_query = (
             select(PurchaseRequirementItem)
             .join(PurchaseRequirement, PurchaseRequirementItem.requirement_id == PurchaseRequirement.id)
             .where(PurchaseRequirement.is_deleted.is_(False))
         )
 
         if sales_order_id:
-            query = query.where(PurchaseRequirement.sales_order_id == sales_order_id)
+            base_query = base_query.where(PurchaseRequirement.sales_order_id == sales_order_id)
         if supplier_id:
-            query = query.where(PurchaseRequirementItem.supplier_id == supplier_id)
+            base_query = base_query.where(PurchaseRequirementItem.supplier_id == supplier_id)
         if status:
-            query = query.where(PurchaseRequirementItem.status == status)
+            base_query = base_query.where(PurchaseRequirementItem.status == status)
 
         if search:
             search_pattern = f"%{search}%"
-            query = query.join(Material, PurchaseRequirementItem.material_id == Material.id).where(
+            base_query = base_query.join(Material, PurchaseRequirementItem.material_id == Material.id).where(
                 or_(
                     Material.name.ilike(search_pattern),
                     Material.code.ilike(search_pattern),
@@ -148,21 +148,44 @@ class PurchaseRepository:
                 )
             )
 
-        count_query = select(func.count()).select_from(query.subquery())
-        total = (await self.db.execute(count_query)).scalar_one()
-
-        result = await self.db.execute(
-            query.options(
-                joinedload(PurchaseRequirementItem.material),
+        query = (
+            base_query.options(
+                joinedload(PurchaseRequirementItem.material).options(
+                    joinedload(Material.category),
+                    joinedload(Material.unit),
+                ),
                 joinedload(PurchaseRequirementItem.supplier),
-                joinedload(PurchaseRequirementItem.purchase_order),
-                joinedload(PurchaseRequirementItem.requirement).joinedload(PurchaseRequirement.sales_order),
+                joinedload(PurchaseRequirementItem.purchase_order).options(
+                    raiseload(PurchaseOrder.status_history),
+                    raiseload(PurchaseOrder.items),
+                    raiseload(PurchaseOrder.supplier),
+                    raiseload(PurchaseOrder.requirement),
+                    raiseload(PurchaseOrder.sales_order),
+                ),
+                joinedload(PurchaseRequirementItem.requirement).options(
+                    raiseload(PurchaseRequirement.items),
+                    raiseload(PurchaseRequirement.status_history),
+                    joinedload(PurchaseRequirement.sales_order).options(
+                        raiseload(SalesOrder.items),
+                        joinedload(SalesOrder.customer),
+                    ),
+                ),
             )
             .order_by(PurchaseRequirementItem.created_at.desc())
             .offset(offset)
             .limit(limit)
         )
-        return list(result.scalars().unique().all()), total
+
+        result = await self.db.execute(query)
+        items = list(result.scalars().unique().all())
+
+        if offset == 0 and len(items) < limit:
+            total = len(items)
+        else:
+            count_q = select(func.count(PurchaseRequirementItem.id)).select_from(base_query.subquery())
+            total = (await self.db.execute(count_q)).scalar_one()
+
+        return items, total
 
     # Status History
     async def add_pr_status_history(self, history: PurchaseRequirementStatusHistory) -> PurchaseRequirementStatusHistory:
@@ -217,29 +240,52 @@ class PurchaseRepository:
         offset: int = 0,
         limit: int = 20,
     ) -> tuple[list[PurchaseOrder], int]:
-        query = select(PurchaseOrder).where(PurchaseOrder.is_deleted.is_(False))
+        base_query = select(PurchaseOrder).where(PurchaseOrder.is_deleted.is_(False))
         if supplier_id:
-            query = query.where(PurchaseOrder.supplier_id == supplier_id)
+            base_query = base_query.where(PurchaseOrder.supplier_id == supplier_id)
         if status:
-            query = query.where(PurchaseOrder.status == status)
+            base_query = base_query.where(PurchaseOrder.status == status)
         if sales_order_id:
-            query = query.where(PurchaseOrder.sales_order_id == sales_order_id)
+            base_query = base_query.where(PurchaseOrder.sales_order_id == sales_order_id)
 
-        count_query = select(func.count()).select_from(query.subquery())
-        total = (await self.db.execute(count_query)).scalar_one()
-
-        result = await self.db.execute(
-            query.options(
-                selectinload(PurchaseOrder.supplier),
-                selectinload(PurchaseOrder.sales_order),
-                selectinload(PurchaseOrder.requirement),
-                selectinload(PurchaseOrder.items).selectinload(PurchaseOrderItem.material),
+        query = (
+            base_query.options(
+                joinedload(PurchaseOrder.supplier),
+                joinedload(PurchaseOrder.sales_order).options(
+                    raiseload(SalesOrder.items),
+                    raiseload(SalesOrder.customer),
+                ),
+                joinedload(PurchaseOrder.requirement).options(
+                    raiseload(PurchaseRequirement.items),
+                    raiseload(PurchaseRequirement.status_history),
+                ),
+                joinedload(PurchaseOrder.items).joinedload(PurchaseOrderItem.material).options(
+                    joinedload(Material.category),
+                    joinedload(Material.unit),
+                ),
+                raiseload(PurchaseOrder.status_history),
             )
             .order_by(PurchaseOrder.created_at.desc())
             .offset(offset)
             .limit(limit)
         )
-        return list(result.scalars().all()), total
+
+        result = await self.db.execute(query)
+        items = list(result.scalars().unique().all())
+
+        if offset == 0 and len(items) < limit:
+            total = len(items)
+        else:
+            count_q = select(func.count(PurchaseOrder.id)).where(PurchaseOrder.is_deleted.is_(False))
+            if supplier_id:
+                count_q = count_q.where(PurchaseOrder.supplier_id == supplier_id)
+            if status:
+                count_q = count_q.where(PurchaseOrder.status == status)
+            if sales_order_id:
+                count_q = count_q.where(PurchaseOrder.sales_order_id == sales_order_id)
+            total = (await self.db.execute(count_q)).scalar_one()
+
+        return items, total
 
     async def delete_order(self, po: PurchaseOrder, user_id: str) -> None:
         po.is_deleted = True

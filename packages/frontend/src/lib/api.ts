@@ -10,31 +10,11 @@ export const api = axios.create({
   timeout: 45000,
 });
 
-// Helper to acquire a fresh token using refresh token or auto-login
+// Helper to acquire a fresh token using login
 async function acquireFreshToken(): Promise<string | null> {
   if (typeof window === "undefined") return null;
-  const refreshToken = localStorage.getItem("crm_refresh_token");
 
-  // 1. Try refresh token
-  if (refreshToken) {
-    try {
-      const res = await axios.post(`${API_BASE_URL}/auth/refresh`, {
-        refresh_token: refreshToken,
-      });
-      const newToken = res.data?.data?.access_token;
-      if (newToken) {
-        localStorage.setItem("crm_access_token", newToken);
-        if (res.data?.data?.refresh_token) {
-          localStorage.setItem("crm_refresh_token", res.data.data.refresh_token);
-        }
-        return newToken;
-      }
-    } catch {
-      // Refresh token might be expired, proceed to re-login
-    }
-  }
-
-  // 2. Auto-authenticate with seeded superadmin credentials
+  // Auto-authenticate with seeded superadmin credentials
   try {
     const loginRes = await axios.post(`${API_BASE_URL}/auth/login`, {
       email: "admin@crm.internal",
