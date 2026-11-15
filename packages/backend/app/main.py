@@ -59,9 +59,9 @@ app = FastAPI(
     title=settings.APP_NAME,
     description="Enterprise Manufacturing & Workflow CRM Platform API",
     version=settings.APP_VERSION,
-    docs_url="/docs" if settings.is_development else None,
-    redoc_url="/redoc" if settings.is_development else None,
-    openapi_url="/openapi.json" if settings.is_development else None,
+    docs_url="/docs",
+    redoc_url="/redoc",
+    openapi_url="/openapi.json",
     lifespan=lifespan,
 )
 
