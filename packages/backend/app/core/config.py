@@ -13,7 +13,18 @@ from typing import Optional
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_ROOT_DIR = Path(__file__).resolve().parents[4]
+# Safely resolve root directory to avoid IndexError in containerized environments (e.g. Render / Docker)
+def _get_root_dir() -> Path:
+    _resolved = Path(__file__).resolve()
+    for parent in _resolved.parents:
+        if (parent / ".git").exists() or (parent / "packages").exists() or (parent / ".env").exists():
+            return parent
+    if len(_resolved.parents) > 4:
+        return _resolved.parents[4]
+    return _resolved.parents[-1] if _resolved.parents else _resolved.parent
+
+
+_ROOT_DIR = _get_root_dir()
 
 
 class Settings(BaseSettings):
