@@ -1,4 +1,4 @@
-git checkout -b feature/production-module"""
+"""
 Production Module — Database Models
 
 Production jobs, stages, stage logs, and outputs.
