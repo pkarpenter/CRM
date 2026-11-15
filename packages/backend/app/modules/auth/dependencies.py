@@ -20,9 +20,89 @@ from app.modules.auth.repository import UserRepository
 import time
 bearer_scheme = HTTPBearer(auto_error=False)
 
-# In-memory user cache to eliminate multi-second database roundtrips on every request
-_USER_CACHE: dict[str, tuple[User, float]] = {}
-USER_CACHE_TTL = 60.0  # 60 seconds
+
+class CachedRole:
+    def __init__(self, id: str, name: str, display_name: str):
+        self.id = id
+        self.name = name
+        self.display_name = display_name
+
+
+class CachedUserRole:
+    def __init__(self, role: CachedRole):
+        self.role = role
+
+
+class CachedDepartment:
+    def __init__(self, id: str, name: str, display_name: str):
+        self.id = id
+        self.name = name
+        self.display_name = display_name
+
+
+class UserSnapshot:
+    """Detached, in-memory representation of authenticated user with zero database attachment."""
+
+    def __init__(self, user: User):
+        self.id = str(user.id)
+        self.email = user.email
+        self.first_name = user.first_name or ""
+        self.last_name = user.last_name or ""
+        self.phone = user.phone
+        self.avatar_url = user.avatar_url
+        self.department_id = user.department_id
+        if user.department:
+            self.department = CachedDepartment(
+                id=str(user.department.id),
+                name=user.department.name,
+                display_name=user.department.display_name,
+            )
+        else:
+            self.department = None
+        self.is_active = user.is_active
+        self.is_superadmin = user.is_superadmin
+
+        self.roles = []
+        for ur in (user.roles or []):
+            if ur.role:
+                self.roles.append(
+                    CachedUserRole(
+                        CachedRole(
+                            id=str(ur.role.id),
+                            name=ur.role.name,
+                            display_name=ur.role.display_name or ur.role.name,
+                        )
+                    )
+                )
+
+        self.permission_set = set(user.permission_set) if hasattr(user, "permission_set") else set()
+        self.timezone = getattr(user, "timezone", "Asia/Kolkata") or "Asia/Kolkata"
+        self.theme_mode = getattr(user, "theme_mode", "system") or "system"
+        self.theme_accent = getattr(user, "theme_accent", "blue") or "blue"
+        self.date_format = getattr(user, "date_format", "DD/MM/YYYY") or "DD/MM/YYYY"
+        self.language = getattr(user, "language", "en") or "en"
+        self.last_login_at = user.last_login_at
+        self.created_at = user.created_at
+        self.updated_at = user.updated_at
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}".strip()
+
+    def has_permission(self, permission: str) -> bool:
+        if self.is_superadmin:
+            return True
+        return permission in self.permission_set
+
+    def has_any_permission(self, permissions: list[str]) -> bool:
+        if self.is_superadmin:
+            return True
+        return bool(self.permission_set & set(permissions))
+
+
+# In-memory snapshot cache (ultra-fast, zero session attachment)
+_USER_CACHE: dict[str, tuple[UserSnapshot, float]] = {}
+USER_CACHE_TTL = 3600.0  # 1 hour
 
 
 def invalidate_user_cache(user_id: Optional[str] = None) -> None:
@@ -33,58 +113,14 @@ def invalidate_user_cache(user_id: Optional[str] = None) -> None:
         _USER_CACHE.clear()
 
 
-def _detach_user_graph(db: AsyncSession, user: User) -> None:
-    """Expunge the user and every reachable related object from the session.
-
-    `Session.expunge` does not cascade, so each related object must be
-    expunged explicitly. All of them are loaded by `UserRepository.get_by_id`
-    (selectin chain) and warmed by the caller before this runs.
-    """
-    seen: set[int] = set()
-
-    def _expunge(obj: object) -> None:
-        if obj is None or id(obj) in seen:
-            return
-        seen.add(id(obj))
-        try:
-            db.expunge(obj)
-        except Exception:
-            # Already detached or transient — nothing to do.
-            pass
-
-    _expunge(user)
-    try:
-        roles = user.roles or []
-    except Exception:
-        roles = []
-    for ur in roles:
-        _expunge(ur)
-        role = getattr(ur, "role", None)
-        if role is not None:
-            _expunge(role)
-            try:
-                rps = role.role_permissions or []
-            except Exception:
-                rps = []
-            for rp in rps:
-                _expunge(rp)
-                _expunge(getattr(rp, "permission", None))
-    try:
-        if user.department is not None:
-            _expunge(user.department)
-    except Exception:
-        pass
-
-
 async def get_current_user(
     request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
-) -> User:
+) -> UserSnapshot:
     """
     Extract and validate JWT from Authorization header.
-    Returns the authenticated User with roles and permissions loaded.
-    Uses in-memory TTL caching to avoid repeated remote WAN database queries.
+    Returns the authenticated UserSnapshot with roles and permissions loaded in memory (<0.1ms).
     """
     if not credentials:
         raise AuthenticationError(message="Not authenticated")
@@ -99,16 +135,12 @@ async def get_current_user(
     except JWTError:
         raise AuthenticationError(message="Invalid or expired token")
 
-    # Check cache first (0.0001s response time)
+    # Fast in-memory check (<0.1ms response time)
     now = time.time()
     cached = _USER_CACHE.get(user_id)
     if cached and (now - cached[1] < USER_CACHE_TTL):
-        try:
-            user = await db.merge(cached[0], load=False)
-            request.state.user = user
-            return user
-        except Exception:
-            _USER_CACHE.pop(user_id, None)
+        request.state.user = cached[0]
+        return cached[0]
 
     user_repo = UserRepository(db)
     user = await user_repo.get_by_id(user_id)
@@ -117,26 +149,13 @@ async def get_current_user(
     if not user.is_active:
         raise AuthenticationError(message="Account is deactivated")
 
-    # Warm every attribute/relationship the request cycle touches, then detach
-    # the WHOLE reachable graph BEFORE caching. Request-end session
-    # close/rollback expires every object bound to that session — caching a
-    # bound instance poisoned the cache and every later cache hit crashed
-    # with DetachedInstanceError (random 500s on approvals etc.). Expunging
-    # only the User is NOT enough: roles/role/permissions/department left
-    # behind still expire on rollback and crash on next touch. A fully
-    # detached snapshot can never expire, so cache hits stay safe.
+    # Warm permissions and create immutable snapshot
     _ = user.permission_set
-    _ = user.full_name
-    if user.department is not None:
-        _ = user.department.name
-    _detach_user_graph(db, user)
+    snapshot = UserSnapshot(user)
+    _USER_CACHE[user_id] = (snapshot, now)
 
-    # Store in cache
-    _USER_CACHE[user_id] = (user, now)
-
-    # Store user on request state for middleware/logging
-    request.state.user = user
-    return user
+    request.state.user = snapshot
+    return snapshot
 
 
 async def get_optional_user(

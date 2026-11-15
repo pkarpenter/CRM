@@ -96,6 +96,13 @@ class AuthService:
         await self.user_repo.update_last_login(user.id)
         await self.db.commit()
 
+        try:
+            from app.modules.auth.dependencies import _USER_CACHE, UserSnapshot
+            import time
+            _USER_CACHE[user.id] = (UserSnapshot(user), time.time())
+        except Exception:
+            pass
+
         return TokenResponse(
             access_token=access_token,
             refresh_token=refresh_token,

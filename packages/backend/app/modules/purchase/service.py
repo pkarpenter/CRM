@@ -56,6 +56,18 @@ logger = structlog.get_logger(__name__)
 _PR_ITEMS_CACHE: dict[str, PRItemResponse] = {}
 _DASHBOARD_SUMMARY_CACHE: Optional[tuple[PurchaseDashboardSummary, float]] = None
 _DASHBOARD_SUMMARY_CACHE_TTL = 60.0
+_SHORTAGES_LIST_CACHE: dict[str, tuple[list[MaterialShortageResponse], int, float]] = {}
+_ORDERS_LIST_CACHE: dict[str, tuple[list[PurchaseOrder], int, float]] = {}
+_LIST_CACHE_TTL = 30.0
+
+
+def invalidate_purchase_caches():
+    """Invalidates list and summary caches on any write or status change."""
+    global _DASHBOARD_SUMMARY_CACHE
+    _SHORTAGES_LIST_CACHE.clear()
+    _ORDERS_LIST_CACHE.clear()
+    _DASHBOARD_SUMMARY_CACHE = None
+
 
 _STATUS_TO_SUMMARY_FIELD = {
     "Purchase Required": "purchase_required_count",
@@ -151,6 +163,7 @@ class PurchaseService:
         self.db.add(audit)
 
         await self.db.commit()
+        invalidate_purchase_caches()
         return await self.repo.get_requirement(req.id)
 
     async def get_requirement(self, req_id: str) -> PurchaseRequirement:
@@ -200,6 +213,7 @@ class PurchaseService:
         self.db.add(audit)
 
         await self.db.commit()
+        invalidate_purchase_caches()
         return await self.repo.get_requirement(req.id)
 
     async def delete_requirement(self, req_id: str, user_id: str) -> None:
@@ -219,6 +233,7 @@ class PurchaseService:
         )
         self.db.add(audit)
         await self.db.commit()
+        invalidate_purchase_caches()
 
     # --- PR Items CRUD & Status Lifecycle ---
     async def update_item(self, item_id: str, data: PRItemUpdate, user_id: str) -> PurchaseRequirementItem:
@@ -265,6 +280,7 @@ class PurchaseService:
         self.db.add(audit)
 
         await self.db.commit()
+        invalidate_purchase_caches()
         try:
             _PR_ITEMS_CACHE[item.id] = PRItemResponse.model_validate(item)
         except Exception:
@@ -294,10 +310,13 @@ class PurchaseService:
         )
         self.db.add(audit)
         await self.db.commit()
+        invalidate_purchase_caches()
 
     @classmethod
     def _update_cached_summary_counts(cls, old_status: Optional[str], new_status: str):
         global _DASHBOARD_SUMMARY_CACHE
+        _SHORTAGES_LIST_CACHE.clear()
+        _ORDERS_LIST_CACHE.clear()
         if not _DASHBOARD_SUMMARY_CACHE:
             return
         summary, timestamp = _DASHBOARD_SUMMARY_CACHE
@@ -755,6 +774,7 @@ class PurchaseService:
                 pr_it.status = "PO Pending"
 
         await self.db.commit()
+        invalidate_purchase_caches()
         return await self.repo.get_order(po.id)
 
     async def get_order(self, po_id: str) -> PurchaseOrder:
@@ -771,8 +791,17 @@ class PurchaseService:
         page: int = 1,
         page_size: int = 20,
     ):
+        cache_key = f"{supplier_id}:{status}:{sales_order_id}:{page}:{page_size}"
+        now_ts = time.time()
+        if cache_key in _ORDERS_LIST_CACHE:
+            cached_items, cached_total, cached_time = _ORDERS_LIST_CACHE[cache_key]
+            if now_ts - cached_time < _LIST_CACHE_TTL:
+                return cached_items, cached_total
+
         offset = (page - 1) * page_size
-        return await self.repo.list_orders(supplier_id, status, sales_order_id, offset, page_size)
+        items, total = await self.repo.list_orders(supplier_id, status, sales_order_id, offset, page_size)
+        _ORDERS_LIST_CACHE[cache_key] = (items, total, now_ts)
+        return items, total
 
     async def update_order(self, po_id: str, data: POUpdate, user_id: str) -> PurchaseOrder:
         po = await self.get_order(po_id)
@@ -804,6 +833,7 @@ class PurchaseService:
         self.db.add(audit)
 
         await self.db.commit()
+        invalidate_purchase_caches()
         return await self.repo.get_order(po.id)
 
     async def delete_order(self, po_id: str, user_id: str) -> None:
@@ -823,6 +853,7 @@ class PurchaseService:
         )
         self.db.add(audit)
         await self.db.commit()
+        invalidate_purchase_caches()
 
     async def update_order_status(self, po_id: str, data: POStatusUpdateRequest, user_id: str) -> PurchaseOrder:
         po = await self.get_order(po_id)
@@ -876,6 +907,7 @@ class PurchaseService:
         self.db.add(audit)
 
         await self.db.commit()
+        invalidate_purchase_caches()
         return await self.get_order(po.id)
 
     async def release_order(self, po_id: str, user_id: str) -> PurchaseOrder:
@@ -973,9 +1005,9 @@ class PurchaseService:
         self.db.add(audit)
 
         await self.db.commit()
+        invalidate_purchase_caches()
         return await self.repo.get_order(po.id)
 
-    # --- Shortage Dashboard & 16-field mapping ---
     async def list_shortages_dashboard(
         self,
         sales_order_id: Optional[str] = None,
@@ -985,6 +1017,13 @@ class PurchaseService:
         page: int = 1,
         page_size: int = 50,
     ) -> tuple[list[MaterialShortageResponse], int]:
+        cache_key = f"{sales_order_id}:{supplier_id}:{status}:{search}:{page}:{page_size}"
+        now_ts = time.time()
+        if cache_key in _SHORTAGES_LIST_CACHE:
+            cached_res, cached_tot, cached_time = _SHORTAGES_LIST_CACHE[cache_key]
+            if now_ts - cached_time < _LIST_CACHE_TTL:
+                return cached_res, cached_tot
+
         offset = (page - 1) * page_size
         items, total = await self.repo.list_shortages(sales_order_id, supplier_id, status, search, offset, page_size)
         now = datetime.now(timezone.utc)
@@ -1073,6 +1112,7 @@ class PurchaseService:
             )
             result.append(shortage_dto)
 
+        _SHORTAGES_LIST_CACHE[cache_key] = (result, total, now_ts)
         return result, total
 
     async def get_dashboard_summary(self) -> PurchaseDashboardSummary:

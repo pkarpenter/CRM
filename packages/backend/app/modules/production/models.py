@@ -1,4 +1,4 @@
-"""
+git checkout -b feature/production-module"""
 Production Module — Database Models
 
 Production jobs, stages, stage logs, and outputs.
@@ -11,6 +11,8 @@ from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, SoftDeleteMixin, AuditMixin
+from app.modules.sales_orders.models import SalesOrder
+from app.modules.auth.models import User
 
 
 class ProductionPlan(Base, SoftDeleteMixin, AuditMixin):
@@ -33,11 +35,15 @@ class ProductionPlan(Base, SoftDeleteMixin, AuditMixin):
     actual_start_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     actual_end_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    department: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     assigned_to: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("users.id"), nullable=True,
     )
     quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    sales_order: Mapped[Optional["SalesOrder"]] = relationship("SalesOrder", foreign_keys=[sales_order_id], lazy="selectin")
+    assigned_user: Mapped[Optional["User"]] = relationship("User", foreign_keys=[assigned_to], lazy="selectin")
 
     @property
     def effective_delivery_date(self) -> datetime:

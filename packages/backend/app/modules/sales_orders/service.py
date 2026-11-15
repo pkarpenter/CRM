@@ -23,6 +23,14 @@ from app.modules.sales_orders.schemas import (
 from app.modules.tasks.models import Task
 from app.modules.tasks.repository import TaskRepository
 from app.workflow.engine import WorkflowEngine
+import time
+
+_SO_LIST_CACHE: dict[str, tuple[list[SalesOrder], int, float]] = {}
+_SO_CACHE_TTL = 30.0
+
+
+def invalidate_so_cache():
+    _SO_LIST_CACHE.clear()
 
 
 class SalesOrderService:
@@ -50,8 +58,15 @@ class SalesOrderService:
         date_from: Optional[datetime] = None,
         date_to: Optional[datetime] = None,
     ) -> tuple[list[SalesOrder], int]:
+        cache_key = f"{page}:{page_size}:{customer_id}:{status}:{priority}:{search}:{date_from}:{date_to}"
+        now_ts = time.time()
+        if cache_key in _SO_LIST_CACHE:
+            items, total, ts = _SO_LIST_CACHE[cache_key]
+            if now_ts - ts < _SO_CACHE_TTL:
+                return items, total
+
         offset = (page - 1) * page_size
-        return await self.repo.list_orders(
+        items, total = await self.repo.list_orders(
             offset=offset,
             limit=page_size,
             customer_id=customer_id,
@@ -61,6 +76,8 @@ class SalesOrderService:
             date_from=date_from,
             date_to=date_to,
         )
+        _SO_LIST_CACHE[cache_key] = (items, total, now_ts)
+        return items, total
 
     async def get_next_order_number(self) -> dict:
         now = datetime.now(timezone.utc)
@@ -195,6 +212,7 @@ class SalesOrderService:
         self.db.add(audit)
 
         await self.db.commit()
+        invalidate_so_cache()
         return await self.get_order(order.id)
 
     async def update_order(self, order_id: str, data: SalesOrderUpdate, updated_by: str) -> SalesOrder:
@@ -245,6 +263,7 @@ class SalesOrderService:
         self.db.add(audit)
 
         await self.db.commit()
+        invalidate_so_cache()
         return await self.get_order(order.id)
 
     async def delete_order(self, order_id: str, deleted_by: str) -> bool:
@@ -265,6 +284,7 @@ class SalesOrderService:
         self.db.add(audit)
 
         await self.db.commit()
+        invalidate_so_cache()
         return True
 
     async def transition_order(
@@ -325,4 +345,5 @@ class SalesOrderService:
         self.db.add(audit)
 
         await self.db.commit()
+        invalidate_so_cache()
         return await self.get_order(order.id)
