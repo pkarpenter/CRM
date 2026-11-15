@@ -31,8 +31,8 @@ engine_kwargs: dict = {
 }
 if "sqlite" not in settings.DATABASE_URL:
     engine_kwargs.update({
-        "pool_size": 25,
-        "max_overflow": 15,
+        "pool_size": min(settings.DATABASE_POOL_SIZE, 5),
+        "max_overflow": min(settings.DATABASE_MAX_OVERFLOW, 3),
         "pool_pre_ping": True,
         "pool_recycle": 1800,
         "connect_args": {
