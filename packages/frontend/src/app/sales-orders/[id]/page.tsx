@@ -8,7 +8,6 @@ import {
   Calendar,
   CheckCircle,
   Clock,
-  DollarSign,
   FileText,
   Layers,
   ShieldCheck,
@@ -428,9 +427,21 @@ export default function SalesOrderDetailPage() {
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block">Booked On</span>
-                <span className="font-medium text-slate-300 mt-0.5 block">
-                  {formatDate(order.created_at)}
+                <span className="text-slate-500 block">SO Date</span>
+                <span className="font-mono text-emerald-400 mt-0.5 block font-semibold">
+                  {formatDate(order.order_date || order.created_at)}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Item Type</span>
+                <span className="font-semibold text-violet-300 mt-0.5 block">
+                  {order.item_type || "Custom Equipment"}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Quotation / Sales Reference</span>
+                <span className="font-mono text-zinc-300 mt-0.5 block">
+                  {order.quotation_reference || (order.sales_person ? `Ref: ${order.sales_person}` : `QT-${order.order_number?.replace("SO-", "") || "REF"}`)}
                 </span>
               </div>
               <div>

@@ -8,6 +8,9 @@ from app.core.database import engine
 
 STATEMENTS = [
     # purchase_requirements columns
+    "ALTER TABLE purchase_requirements ALTER COLUMN sales_order_id DROP NOT NULL;",
+    "ALTER TABLE purchase_requirements ADD COLUMN IF NOT EXISTS is_manual BOOLEAN DEFAULT FALSE;",
+    "ALTER TABLE purchase_requirements ADD COLUMN IF NOT EXISTS order_type VARCHAR(50) DEFAULT 'SHORTAGE_BASED';",
     "ALTER TABLE purchase_requirements ADD COLUMN IF NOT EXISTS pr_number VARCHAR(50);",
     "ALTER TABLE purchase_requirements ADD COLUMN IF NOT EXISTS sequence_number INTEGER DEFAULT 1;",
     "ALTER TABLE purchase_requirements ADD COLUMN IF NOT EXISTS store_check_id VARCHAR(36);",

@@ -6,7 +6,7 @@ import {
   ShoppingCart,
   AlertTriangle,
   Clock,
-  DollarSign,
+  IndianRupee,
   Layers,
   Boxes,
   ArrowUpRight,
@@ -88,7 +88,7 @@ export default function DashboardPage() {
           title="Active Pipeline Value"
           value={formatCurrency(MOCK_CONTROL_TOWER.pipeline_value)}
           subtitle="Total committed revenue in shopfloor"
-          icon={DollarSign}
+          icon={IndianRupee}
           trend={{ value: "+8.1%", isPositive: true }}
           colorScheme="emerald"
         />

@@ -21,6 +21,7 @@ class BOMItemBase(BaseModel):
     unit: Optional[str] = "NOS"
     remarks: Optional[str] = None
     available_stock: Optional[float] = None
+    status: Optional[str] = "Pending"
 
 
 class BOMItemCreate(BOMItemBase):

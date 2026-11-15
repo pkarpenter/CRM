@@ -124,3 +124,55 @@ body {
 .glow-accent {
   box-shadow: 0 0 25px var(--accent-glow);
 }
+
+/* Global AG Grid Column Header Uniform Typography & Design */
+.ag-header-cell-label {
+  font-family: inherit;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em !important;
+  text-transform: uppercase !important;
+  color: #94a3b8 !important;
+  width: 100% !important;
+}
+
+.ag-header-cell:hover .ag-header-cell-label {
+  color: #f8fafc !important;
+}
+
+.ag-header-center .ag-header-cell-comp-wrapper,
+.ag-header-center .ag-header-cell-label {
+  justify-content: center !important;
+  text-align: center !important;
+}
+
+.ag-header-center .ag-header-cell-text {
+  text-align: center !important;
+}
+
+.ag-header-right .ag-header-cell-comp-wrapper,
+.ag-header-right .ag-header-cell-label {
+  justify-content: flex-end !important;
+  text-align: right !important;
+}
+
+.ag-header-right .ag-header-cell-text {
+  text-align: right !important;
+}
+
+/* AG Grid Cell Alignment Helpers */
+.ag-cell.ag-cell-right {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  text-align: right !important;
+}
+
+.ag-cell.ag-cell-center {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  text-align: center !important;
+}
+
+

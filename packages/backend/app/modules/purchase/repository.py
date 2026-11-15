@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.modules.customers.models import Customer
 from app.modules.masters.models import Material, Supplier
@@ -69,14 +69,14 @@ class PurchaseRepository:
         result = await self.db.execute(
             select(PurchaseRequirementItem)
             .options(
-                selectinload(PurchaseRequirementItem.material),
-                selectinload(PurchaseRequirementItem.supplier),
-                selectinload(PurchaseRequirementItem.purchase_order),
-                selectinload(PurchaseRequirementItem.requirement).selectinload(PurchaseRequirement.sales_order),
+                joinedload(PurchaseRequirementItem.material),
+                joinedload(PurchaseRequirementItem.supplier),
+                joinedload(PurchaseRequirementItem.purchase_order),
+                joinedload(PurchaseRequirementItem.requirement).joinedload(PurchaseRequirement.sales_order),
             )
             .where(PurchaseRequirementItem.id == item_id)
         )
-        return result.scalar_one_or_none()
+        return result.scalars().first()
 
     async def list_requirements(
         self,
@@ -153,21 +153,20 @@ class PurchaseRepository:
 
         result = await self.db.execute(
             query.options(
-                selectinload(PurchaseRequirementItem.material),
-                selectinload(PurchaseRequirementItem.supplier),
-                selectinload(PurchaseRequirementItem.purchase_order),
-                selectinload(PurchaseRequirementItem.requirement).selectinload(PurchaseRequirement.sales_order),
+                joinedload(PurchaseRequirementItem.material),
+                joinedload(PurchaseRequirementItem.supplier),
+                joinedload(PurchaseRequirementItem.purchase_order),
+                joinedload(PurchaseRequirementItem.requirement).joinedload(PurchaseRequirement.sales_order),
             )
             .order_by(PurchaseRequirementItem.created_at.desc())
             .offset(offset)
             .limit(limit)
         )
-        return list(result.scalars().all()), total
+        return list(result.scalars().unique().all()), total
 
     # Status History
     async def add_pr_status_history(self, history: PurchaseRequirementStatusHistory) -> PurchaseRequirementStatusHistory:
         self.db.add(history)
-        await self.db.flush()
         return history
 
     async def list_pr_status_history(
@@ -233,6 +232,8 @@ class PurchaseRepository:
             query.options(
                 selectinload(PurchaseOrder.supplier),
                 selectinload(PurchaseOrder.sales_order),
+                selectinload(PurchaseOrder.requirement),
+                selectinload(PurchaseOrder.items).selectinload(PurchaseOrderItem.material),
             )
             .order_by(PurchaseOrder.created_at.desc())
             .offset(offset)

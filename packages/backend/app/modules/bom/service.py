@@ -279,6 +279,7 @@ class BOMService:
                 reserved_stock=reserved_qty,
                 shortage=shortage,
                 availability_status=status,
+                status=it.status or "Pending",
                 remarks=it.remarks,
             )
             if mat:
@@ -293,7 +294,7 @@ class BOMService:
             _BOM_ORDER_INDEX[header.sales_order_id] = header.id
         except Exception:
             pass
-        return header
+        return await self.get_bom(header.id)
 
     @classmethod
     async def persist_bom_to_db(cls, bom_id: str, data: BOMHeaderUpdate, user_id: str):
@@ -327,10 +328,11 @@ class BOMService:
                     )
 
                     cached = _BOM_CACHE.get(bom_id)
-                    if cached and cached.items:
+                    items_source = cached.items if (cached and cached.items) else data.items
+                    if items_source:
                         db_items = [
                             BOMItem(
-                                id=it.id,
+                                id=getattr(it, "id", None) or str(uuid4()),
                                 bom_header_id=bom_id,
                                 item_number=it.item_number,
                                 material_id=it.material_id,
@@ -341,13 +343,14 @@ class BOMService:
                                 size=it.size,
                                 required_quantity=it.required_quantity,
                                 unit=it.unit or "NOS",
-                                available_stock=it.available_stock,
-                                reserved_stock=it.reserved_stock,
-                                shortage=it.shortage,
-                                availability_status=it.availability_status,
+                                available_stock=float(getattr(it, "available_stock", 0.0) or 0.0),
+                                reserved_stock=float(getattr(it, "reserved_stock", 0.0) or 0.0),
+                                shortage=float(getattr(it, "shortage", 0.0) or 0.0),
+                                availability_status=getattr(it, "availability_status", "AVAILABLE") or "AVAILABLE",
+                                status=it.status or "Pending",
                                 remarks=it.remarks,
                             )
-                            for it in cached.items
+                            for it in items_source
                         ]
                         session.add_all(db_items)
 
@@ -432,6 +435,7 @@ class BOMService:
                         reserved_stock=res_qty,
                         shortage=shortage,
                         availability_status=status,
+                        status=it.status or "Pending",
                         remarks=it.remarks,
                         material=mat_resp,
                     )

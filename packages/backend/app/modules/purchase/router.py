@@ -3,7 +3,7 @@ Purchase Module — API Router
 """
 
 from typing import Optional
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.schemas.base import ApiListResponse, ApiResponse
@@ -176,6 +176,7 @@ async def delete_requirement_item(
 async def update_item_status(
     item_id: str,
     data: PRItemStatusUpdate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.PURCHASE_UPDATE)),
 ):
@@ -186,14 +187,16 @@ async def update_item_status(
     - If status is 'Rejected': automatically re-opens requirement for rejected quantity.
     """
     service = PurchaseService(db)
-    item = await service.update_item_status(item_id, data, user_id=current_user.id)
-    return ApiResponse(data=PRItemResponse.model_validate(item), message=f"Status updated to '{data.status}'")
+    item = await service.update_item_status(item_id, data, user_id=current_user.id, background_tasks=background_tasks)
+    res_data = item if isinstance(item, PRItemResponse) else PRItemResponse.model_validate(item)
+    return ApiResponse(data=res_data, message=f"Status updated to '{data.status}'")
 
 
 @router.post("/requirements/items/{item_id}/reject", response_model=ApiResponse[PRItemResponse])
 async def reject_item(
     item_id: str,
     data: PurchaseRejectionRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.PURCHASE_UPDATE)),
 ):
@@ -202,8 +205,9 @@ async def reject_item(
     Business Rule 4: Rejected material re-opens the requirement for the rejected quantity.
     """
     service = PurchaseService(db)
-    item = await service.reject_item(item_id, data, user_id=current_user.id)
-    return ApiResponse(data=PRItemResponse.model_validate(item), message="Material rejected; requirement re-opened for rejected quantity")
+    item = await service.reject_item(item_id, data, user_id=current_user.id, background_tasks=background_tasks)
+    res_data = item if isinstance(item, PRItemResponse) else PRItemResponse.model_validate(item)
+    return ApiResponse(data=res_data, message="Material rejected; requirement re-opened for rejected quantity")
 
 
 # --- PO Endpoints ---

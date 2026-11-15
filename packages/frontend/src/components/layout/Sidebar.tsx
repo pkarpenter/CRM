@@ -27,7 +27,6 @@ import {
   Building2,
   LogOut,
   FileText,
-  AlertTriangle,
   History,
   Receipt,
 } from "lucide-react";
@@ -112,11 +111,6 @@ export function Sidebar() {
           icon: ShoppingCart,
           badge: "Module 5",
           badgeVariant: "warning",
-        },
-        {
-          label: "Material Shortages",
-          href: "/purchase?tab=shortages",
-          icon: AlertTriangle,
         },
         {
           label: "Purchase Orders (PO)",

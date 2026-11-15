@@ -5,7 +5,7 @@ Purchase Module — Database Models
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, Index
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, SoftDeleteMixin, AuditMixin
@@ -17,9 +17,11 @@ class PurchaseRequirement(Base, SoftDeleteMixin, AuditMixin):
 
     pr_number: Mapped[Optional[str]] = mapped_column(String(50), unique=True, nullable=True, index=True)
     sequence_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
-    sales_order_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("sales_orders.id"), nullable=False, index=True,
+    sales_order_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("sales_orders.id"), nullable=True, index=True,
     )
+    is_manual: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    order_type: Mapped[str] = mapped_column(String(50), default="SHORTAGE_BASED", nullable=False)
     bom_header_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("bom_headers.id"), nullable=True,
     )
@@ -33,7 +35,7 @@ class PurchaseRequirement(Base, SoftDeleteMixin, AuditMixin):
     items: Mapped[list["PurchaseRequirementItem"]] = relationship(
         "PurchaseRequirementItem", back_populates="requirement", cascade="all, delete-orphan", lazy="selectin",
     )
-    sales_order: Mapped["SalesOrder"] = relationship("SalesOrder", lazy="selectin")
+    sales_order: Mapped[Optional["SalesOrder"]] = relationship("SalesOrder", lazy="selectin")
     status_history: Mapped[list["PurchaseRequirementStatusHistory"]] = relationship(
         "PurchaseRequirementStatusHistory", back_populates="requirement", cascade="all, delete-orphan", lazy="selectin",
     )
@@ -127,6 +129,18 @@ class PurchaseOrder(Base, SoftDeleteMixin, AuditMixin):
     supplier: Mapped["Supplier"] = relationship("Supplier", lazy="selectin")
     sales_order: Mapped[Optional["SalesOrder"]] = relationship("SalesOrder", lazy="selectin")
     requirement: Mapped[Optional["PurchaseRequirement"]] = relationship("PurchaseRequirement", lazy="selectin")
+
+    @property
+    def sales_order_number(self) -> Optional[str]:
+        return self.sales_order.order_number if self.sales_order else None
+
+    @property
+    def sales_order_date(self) -> Optional[datetime]:
+        return (self.sales_order.order_date or self.sales_order.created_at) if self.sales_order else None
+
+    @property
+    def indent_number(self) -> Optional[str]:
+        return self.requirement.pr_number if self.requirement else None
 
 
 class PurchaseOrderItem(Base):

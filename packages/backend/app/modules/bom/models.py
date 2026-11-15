@@ -37,10 +37,10 @@ class BOMHeader(Base, SoftDeleteMixin, AuditMixin):
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
 
-    items: Mapped[list["BOMItem"]] = relationship("BOMItem", back_populates="bom_header", cascade="all, delete-orphan", lazy="select")
-    sales_order: Mapped["SalesOrder"] = relationship("SalesOrder", lazy="select")
-    drawing: Mapped[Optional["Drawing"]] = relationship("Drawing", lazy="select")
-    task: Mapped[Optional["Task"]] = relationship("Task", foreign_keys=[task_id], lazy="select")
+    items: Mapped[list["BOMItem"]] = relationship("BOMItem", back_populates="bom_header", cascade="all, delete-orphan", lazy="selectin")
+    sales_order: Mapped["SalesOrder"] = relationship("SalesOrder", lazy="selectin")
+    drawing: Mapped[Optional["Drawing"]] = relationship("Drawing", lazy="selectin")
+    task: Mapped[Optional["Task"]] = relationship("Task", foreign_keys=[task_id], lazy="selectin")
 
 
 class BOMItem(Base, SoftDeleteMixin):
@@ -71,8 +71,9 @@ class BOMItem(Base, SoftDeleteMixin):
     reserved_stock: Mapped[float] = mapped_column(Float, default=0, nullable=False)
     shortage: Mapped[float] = mapped_column(Float, default=0, nullable=False)
     availability_status: Mapped[str] = mapped_column(String(30), default="NOT_AVAILABLE", nullable=False)
+    status: Mapped[Optional[str]] = mapped_column(String(30), default="Pending", nullable=True)
 
     remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     bom_header: Mapped["BOMHeader"] = relationship("BOMHeader", back_populates="items")
-    material: Mapped["Material"] = relationship("Material", lazy="select")
+    material: Mapped["Material"] = relationship("Material", lazy="selectin")

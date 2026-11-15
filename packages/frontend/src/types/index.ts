@@ -88,6 +88,8 @@ export interface SalesOrder {
   current_delivery_date?: string;
   required_delivery_date?: string;
   sales_person?: string;
+  quotation_reference?: string;
+  item_type?: string;
   special_instructions?: string;
   attachment_name?: string;
   revision_count: number;
@@ -176,10 +178,13 @@ export interface Drawing {
   id: string;
   sales_order_id?: string;
   sales_order_number?: string;
+  sales_order_date?: string;
   drawing_number: string;
   title: string;
   description?: string;
   customer_name?: string;
+  customer_po_number?: string;
+  item_type?: string;
   product_description?: string;
   quantity?: number;
   assigned_to?: string;
@@ -218,6 +223,7 @@ export interface BOMItem {
   reserved_stock?: number;
   shortage?: number;
   availability_status?: "AVAILABLE" | "PARTIAL" | "SHORTAGE" | "NOT_AVAILABLE" | string;
+  status?: "Pending" | "In Preparation" | "Approved" | "Rejected" | string;
   remarks?: string;
   unit_cost?: number;
   total_cost?: number;
@@ -259,6 +265,7 @@ export interface StockSummary {
   available: number;
   minimum_stock: number;
   is_low_stock: boolean;
+  reserved_orders?: string[];
 }
 
 export interface PurchaseRequest {
@@ -336,12 +343,24 @@ export interface ControlTowerData {
 
 export interface StoreCheckItem {
   id: string;
-  store_check_id: string;
-  bom_item_id: string;
-  item_number?: number;
-  material_id: string;
+  store_check_id?: string;
+  bom_item_id?: string;
+  item_number?: number | string;
+  order_id?: string;
+  order_number?: string;
+  order_date?: string;
+  sales_order_date?: string;
+  customer_name?: string;
+  bom_id?: string;
+  bom_number?: string;
+  material_id?: string;
   material_code?: string;
   material_name?: string;
+  component_description?: string;
+  part_number?: string;
+  size?: string;
+  grade?: string;
+  unit?: string;
   required_quantity: number;
   available_stock: number;
   reserved_stock: number;
@@ -378,6 +397,8 @@ export interface MaterialReservation {
   material_name?: string;
   sales_order_id: string;
   sales_order_number?: string;
+  order_number?: string;
+  customer_name?: string;
   bom_item_id?: string;
   reserved_quantity: number;
   issued_quantity: number;
@@ -420,10 +441,13 @@ export interface MaterialShortageItem {
   id: string; // Requirement item ID
   pr_id: string;
   pr_number: string;
-  sales_order_id: string;
-  sales_order_number: string;
+  sales_order_id?: string | null;
+  sales_order_number?: string | null;
+  sales_order_date?: string | null;
   customer_id?: string | null;
   customer_name?: string | null;
+  is_manual?: boolean;
+  order_type?: string;
   material_id: string;
   material_code?: string | null;
   material_name?: string | null;
@@ -487,9 +511,11 @@ export interface PurchaseRequirement {
   id: string;
   pr_number?: string;
   sequence_number: number;
-  sales_order_id: string;
+  sales_order_id?: string | null;
   sales_order_number?: string;
   customer_name?: string;
+  is_manual?: boolean;
+  order_type?: string;
   bom_header_id?: string | null;
   store_check_id?: string | null;
   status: string;
@@ -523,6 +549,7 @@ export interface PurchaseOrderItem {
     name: string;
     grade?: string;
     size?: string;
+    category_name?: string;
   };
 }
 
@@ -533,7 +560,14 @@ export interface PurchaseOrder {
   supplier_id: string;
   sales_order_id?: string | null;
   sales_order_number?: string;
+  sales_order_date?: string;
   requirement_id?: string | null;
+  requirement?: {
+    id: string;
+    pr_number?: string;
+  };
+  indent_number?: string;
+  item_type?: string;
   status: "PO_PENDING" | "PO_RELEASED" | "IN_TRANSIT" | "RECEIVED" | "CANCELLED" | string;
   order_date: string;
   expected_delivery_date?: string | null;

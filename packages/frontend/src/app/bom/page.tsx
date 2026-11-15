@@ -236,6 +236,7 @@ export default function BOMPage() {
   const [savingBom, setSavingBom] = useState<boolean>(false);
   const [savingItemModal, setSavingItemModal] = useState<boolean>(false);
   const [completingBom, setCompletingBom] = useState<boolean>(false);
+  const [approvingBom, setApprovingBom] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
 
   // Modals
@@ -247,6 +248,19 @@ export default function BOMPage() {
   const [isLogsModalOpen, setIsLogsModalOpen] = useState<boolean>(false);
   const [selectedLogView, setSelectedLogView] = useState<"ITEM" | "ALL">("ITEM");
 
+  // Mandatory Reason for Item Approval / Rejection
+  const [statusDecisionTarget, setStatusDecisionTarget] = useState<{
+    item: BOMItem;
+    targetStatus: "Approved" | "Rejected";
+  } | null>(null);
+  const [statusDecisionReason, setStatusDecisionReason] = useState<string>("");
+  const [statusDecisionError, setStatusDecisionError] = useState<string>("");
+
+  // Mandatory Reason for Bulk Approval
+  const [bulkApproveModalOpen, setBulkApproveModalOpen] = useState<boolean>(false);
+  const [bulkApproveReason, setBulkApproveReason] = useState<string>("");
+  const [bulkApproveError, setBulkApproveError] = useState<string>("");
+
   // Per-item & BOM activity log (add / update / stock adjust / delete with date-time), persisted per order
   interface ItemLogEntry {
     id: string;
@@ -257,6 +271,7 @@ export default function BOMPage() {
     itemNumber?: number;
     itemLabel: string;
     action: "ADDED" | "UPDATED" | "DELETED";
+    reason?: string;
     details: string;
     at: string;
   }
@@ -378,6 +393,7 @@ export default function BOMPage() {
     unit: "NOS",
     available_stock: 0,
     shortage: 1,
+    status: "Pending",
     remarks: "",
   });
 
@@ -406,6 +422,7 @@ export default function BOMPage() {
       reserved_stock: Number(it.reserved_stock) || 0,
       shortage: Number(it.shortage) || 0,
       availability_status: it.availability_status || "AVAILABLE",
+      status: it.status || "Pending",
       remarks: it.remarks || "",
     }));
   }, []);
@@ -561,9 +578,63 @@ export default function BOMPage() {
           };
 
           if (normalizedItems.length > 0) {
+            // Merge with localCachedBom: if server item has Pending/empty status but local cache has Approved/Rejected, preserve the local decision!
+            let hasLocalOverrides = false;
+            const mergedItems = normalizedItems.map((sItem) => {
+              const cItem = localCachedBom?.items?.find(
+                (c) =>
+                  (c.id && sItem.id && c.id === sItem.id) ||
+                  (c.part_number && sItem.part_number && c.part_number === sItem.part_number) ||
+                  (c.item_number && sItem.item_number && c.item_number === sItem.item_number)
+              );
+              if (
+                cItem &&
+                (cItem.status === "Approved" || cItem.status === "Rejected") &&
+                sItem.status !== cItem.status
+              ) {
+                hasLocalOverrides = true;
+                return {
+                  ...sItem,
+                  status: cItem.status,
+                  remarks: cItem.remarks || sItem.remarks,
+                };
+              }
+              return sItem;
+            });
+
+            const fullServerBom: BOM = {
+              ...serverBom,
+              items: mergedItems,
+            };
+
             setCurrentBom(fullServerBom);
+            currentBomRef.current = fullServerBom;
             if (typeof window !== "undefined") {
               localStorage.setItem(`crm_bom_${orderId}`, JSON.stringify(fullServerBom));
+            }
+
+            // If local decisions were retained that the server didn't reflect yet, sync them to backend
+            if (hasLocalOverrides && serverBom.id) {
+              const payloadItems = mergedItems.map((it, idx) => ({
+                item_number: idx + 1,
+                part_number: it.part_number,
+                component_description: it.component_description || it.description || "",
+                description: it.component_description || it.description || "",
+                material_id: it.material_id,
+                grade: it.grade || "",
+                size: it.size || "",
+                required_quantity: Number(it.required_quantity) || 1,
+                unit: it.unit || "NOS",
+                available_stock: Number(it.available_stock) || 0,
+                status: it.status || "Pending",
+                remarks: it.remarks || "",
+              }));
+              api
+                .put(`/bom/${serverBom.id}`, {
+                  remarks: serverBom.remarks || "",
+                  items: payloadItems,
+                })
+                .catch((e) => console.warn("Background BOM status sync warning:", e));
             }
           } else if (localCachedBom && localCachedBom.items && localCachedBom.items.length > 0) {
             // Server has 0 items but local cache has newly added items: restore and background sync to DB
@@ -573,6 +644,7 @@ export default function BOMPage() {
               status: localCachedBom.status || serverBom.status,
             };
             setCurrentBom(mergedBom);
+            currentBomRef.current = mergedBom;
             const payloadItems = mergedBom.items.map((it, idx) => ({
               item_number: idx + 1,
               part_number: it.part_number,
@@ -584,6 +656,7 @@ export default function BOMPage() {
               required_quantity: Number(it.required_quantity) || 1,
               unit: it.unit || "NOS",
               available_stock: Number(it.available_stock) || 0,
+              status: it.status || "Pending",
               remarks: it.remarks || "",
             }));
             if (mergedBom.id) {
@@ -596,6 +669,7 @@ export default function BOMPage() {
             }
           } else {
             setCurrentBom(fullServerBom);
+            currentBomRef.current = fullServerBom;
             if (typeof window !== "undefined") {
               localStorage.setItem(`crm_bom_${orderId}`, JSON.stringify(fullServerBom));
             }
@@ -720,6 +794,12 @@ export default function BOMPage() {
     [currentBom]
   );
   const availableItemsCount = totalItems - shortageItems.length;
+  const approvedItems = useMemo(
+    () => currentBom?.items?.filter((it) => (it.status || "").toLowerCase() === "approved") || [],
+    [currentBom]
+  );
+  const approvedItemsCount = approvedItems.length;
+  const pendingItemsCount = totalItems - approvedItemsCount;
 
   // Filtered items list
   const filteredItems = useMemo(() => {
@@ -736,6 +816,8 @@ export default function BOMPage() {
       if (!matchesSearch) return false;
       if (statusFilter === "SHORTAGE") return (item.shortage || 0) > 0 || item.availability_status === "SHORTAGE";
       if (statusFilter === "AVAILABLE") return (item.shortage || 0) === 0;
+      if (statusFilter === "APPROVED") return (item.status || "").toLowerCase() === "approved";
+      if (statusFilter === "PENDING_APPROVAL") return (item.status || "").toLowerCase() !== "approved";
       return true;
     });
   }, [currentBom, searchQuery, statusFilter]);
@@ -866,6 +948,7 @@ export default function BOMPage() {
             required_quantity: Number(it.required_quantity) || 1,
             unit: it.unit || "NOS",
             available_stock: Number(it.available_stock) || 0,
+            status: it.status || "Pending",
             remarks: it.remarks || "",
           })),
         });
@@ -969,6 +1052,7 @@ export default function BOMPage() {
       available_stock: 0,
       shortage: 1,
       availability_status: "SHORTAGE",
+      status: "Pending",
       remarks: "",
     });
     setMaterialSearch("");
@@ -984,7 +1068,7 @@ export default function BOMPage() {
       if (found !== -1) realIndex = found;
     }
     setEditingItemIndex(realIndex);
-    setFormItem({ ...item });
+    setFormItem({ ...item, status: item.status || "Pending" });
     setMaterialSearch("");
     setIsItemModalOpen(true);
   };
@@ -1018,6 +1102,11 @@ export default function BOMPage() {
       return;
     }
 
+    if ((formItem.status === "Approved" || formItem.status === "Rejected") && !formItem.remarks?.trim()) {
+      showToast("error", `Remarks / Reason is required when item status is set to ${formItem.status}.`);
+      return;
+    }
+
     const newItem: BOMItem = {
       id: formItem.id || `item-${Date.now()}`,
       bom_header_id: currentBom?.id,
@@ -1035,6 +1124,7 @@ export default function BOMPage() {
       available_stock: Number(formItem.available_stock) || 0,
       shortage: Number(formItem.shortage) || 0,
       availability_status: formItem.availability_status || "AVAILABLE",
+      status: formItem.status || "Pending",
       remarks: formItem.remarks || "",
     };
 
@@ -1084,10 +1174,11 @@ export default function BOMPage() {
       itemNumber: newItem.item_number,
       itemLabel: itemLabelFor(newItem),
       action: editingItemIndex !== null ? "UPDATED" : "ADDED",
+      reason: (newItem.status === "Approved" || newItem.status === "Rejected") ? newItem.remarks : undefined,
       details:
         editingItemIndex !== null
-          ? `Updated line item: Required: ${newItem.required_quantity} ${newItem.unit || "NOS"}, Store Stock: ${newItem.available_stock || 0}, Shortage: ${newItem.shortage || 0}${newItem.remarks ? `, Remarks: "${newItem.remarks}"` : ""}`
-          : `Added new line item: ${newItem.material_name || "Material"}${newItem.grade ? ` (${newItem.grade})` : ""}, Required: ${newItem.required_quantity} ${newItem.unit || "NOS"}, Store Stock: ${newItem.available_stock || 0}`,
+          ? `Updated line item: Required: ${newItem.required_quantity} ${newItem.unit || "NOS"}, Store Stock: ${newItem.available_stock || 0}, Shortage: ${newItem.shortage || 0}, Status: ${newItem.status || "Pending"}${newItem.remarks ? `, Reason/Remarks: "${newItem.remarks}"` : ""}`
+          : `Added new line item: ${newItem.material_name || "Material"}${newItem.grade ? ` (${newItem.grade})` : ""}, Required: ${newItem.required_quantity} ${newItem.unit || "NOS"}, Store Stock: ${newItem.available_stock || 0}, Status: ${newItem.status || "Pending"}${newItem.remarks ? `, Reason/Remarks: "${newItem.remarks}"` : ""}`,
     });
     showToast(
       "success",
@@ -1106,6 +1197,7 @@ export default function BOMPage() {
         required_quantity: Number(it.required_quantity) || 1,
         unit: it.unit || "NOS",
         available_stock: Number(it.available_stock) || 0,
+        status: it.status || "Pending",
         remarks: it.remarks || "",
       }));
 
@@ -1183,6 +1275,7 @@ export default function BOMPage() {
       required_quantity: Number(it.required_quantity) || 1,
       unit: it.unit || "NOS",
       available_stock: Number(it.available_stock) || 0,
+      status: it.status || "Pending",
       remarks: it.remarks || "",
     }));
 
@@ -1248,6 +1341,262 @@ export default function BOMPage() {
     setIsLogsModalOpen(true);
   }, []);
 
+  // Execute item status decision (with mandatory reason for Approved / Rejected)
+  const handleExecuteItemStatusDecision = useCallback(
+    async (item: BOMItem, newStatus: string, reason: string) => {
+      if (!currentBom) return;
+
+      const prevStatus = item.status || "Pending";
+      const trimmedReason = reason.trim();
+
+      const updatedItems = (currentBom.items || []).map((it) => {
+        const matches =
+          (item.id && it.id === item.id) ||
+          (item.item_number && it.item_number === item.item_number);
+        if (matches) {
+          const updatedRemarks = trimmedReason
+            ? it.remarks
+              ? `${it.remarks} | [${newStatus}]: ${trimmedReason}`
+              : `[${newStatus}]: ${trimmedReason}`
+            : it.remarks;
+          return { ...it, status: newStatus, remarks: updatedRemarks };
+        }
+        return it;
+      });
+
+      const updatedBom: BOM = {
+        ...currentBom,
+        items: updatedItems,
+        status: currentBom.status === "Pending" ? "In Preparation" : currentBom.status,
+      };
+
+      setCurrentBom(updatedBom);
+      currentBomRef.current = updatedBom;
+      if (typeof window !== "undefined") {
+        localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(updatedBom));
+      }
+
+      // Record Activity Log with reason clearly preserved
+      recordItemLog({
+        itemId: item.id,
+        partNumber: item.part_number,
+        itemNumber: item.item_number,
+        itemLabel: itemLabelFor(item),
+        action: "UPDATED",
+        reason: trimmedReason || undefined,
+        details: trimmedReason
+          ? `Status changed: ${prevStatus} ➔ ${newStatus}. Reason: "${trimmedReason}"`
+          : `Status changed: ${prevStatus} ➔ ${newStatus}`,
+      });
+
+      showToast(
+        newStatus === "Approved" ? "success" : newStatus === "Rejected" ? "error" : "info",
+        `Item #${item.item_number} marked as ${newStatus}`
+      );
+
+      const payloadItems = updatedItems.map((it, idx) => ({
+        item_number: idx + 1,
+        part_number: it.part_number,
+        component_description: it.component_description || it.description || "",
+        description: it.component_description || it.description || "",
+        material_id: it.material_id,
+        grade: it.grade || "",
+        size: it.size || "",
+        required_quantity: Number(it.required_quantity) || 1,
+        unit: it.unit || "NOS",
+        available_stock: Number(it.available_stock) || 0,
+        status: it.status || "Pending",
+        remarks: it.remarks || "",
+      }));
+
+      // Persist to backend
+      if (currentBom.id) {
+        api
+          .put(`/bom/${currentBom.id}`, {
+            remarks: currentBom.remarks || "",
+            items: payloadItems,
+          })
+          .then((res) => {
+            if (res.data?.data) {
+              const serverUpdated = {
+                ...res.data.data,
+                items: normalizeBomItems(res.data.data.items || []),
+              };
+              currentBomRef.current = serverUpdated;
+              if (typeof window !== "undefined") {
+                localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(serverUpdated));
+              }
+            }
+          })
+          .catch((e) => console.warn("Background item status sync warning:", e));
+      } else {
+        api
+          .post("/bom", {
+            sales_order_id: selectedOrderId,
+            remarks: currentBom.remarks || "",
+            items: payloadItems,
+          })
+          .then((res) => {
+            if (res.data?.data) {
+              const created = {
+                ...res.data.data,
+                items: normalizeBomItems(res.data.data.items || []),
+              };
+              setCurrentBom(created);
+              currentBomRef.current = created;
+              if (typeof window !== "undefined") {
+                localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(created));
+              }
+            }
+          })
+          .catch((e) => console.warn("Background item status create warning:", e));
+      }
+
+      setStatusDecisionTarget(null);
+      setStatusDecisionReason("");
+      setStatusDecisionError("");
+    },
+    [currentBom, selectedOrderId, recordItemLog, itemLabelFor, showToast, normalizeBomItems]
+  );
+
+  // Trigger item status change — intercepts Approved & Rejected to require a reason
+  const handleItemStatusChange = useCallback(
+    (item: BOMItem, newStatus: string) => {
+      if (!currentBom) return;
+      if (!isDrawingApproved) {
+        showToast("error", "BOM stage is locked until Drawing Status = Approved (BR-1)");
+        return;
+      }
+      if (currentBom.status === "Approved") {
+        showToast("info", "BOM is already approved and locked.");
+        return;
+      }
+
+      const prevStatus = item.status || "Pending";
+      if (prevStatus === newStatus) return;
+
+      if (newStatus === "Approved" || newStatus === "Rejected") {
+        setStatusDecisionTarget({ item, targetStatus: newStatus as "Approved" | "Rejected" });
+        setStatusDecisionReason("");
+        setStatusDecisionError("");
+        return;
+      }
+
+      // If switching back to Pending or In Preparation, update directly
+      handleExecuteItemStatusDecision(item, newStatus, "");
+    },
+    [currentBom, isDrawingApproved, showToast, handleExecuteItemStatusDecision]
+  );
+
+  // Confirm single item status decision with mandatory reason check
+  const handleConfirmStatusDecision = () => {
+    if (!statusDecisionTarget) return;
+    const trimmed = statusDecisionReason.trim();
+    if (!trimmed) {
+      setStatusDecisionError(
+        `A mandatory reason is required to ${statusDecisionTarget.targetStatus.toLowerCase()} this line item.`
+      );
+      return;
+    }
+    handleExecuteItemStatusDecision(
+      statusDecisionTarget.item,
+      statusDecisionTarget.targetStatus,
+      trimmed
+    );
+  };
+
+  // Open Bulk Approve modal
+  const handleOpenBulkApproveModal = useCallback(() => {
+    if (!currentBom || !currentBom.items || currentBom.items.length === 0) return;
+    if (!isDrawingApproved) {
+      showToast("error", "BOM stage is locked until Drawing Status = Approved (BR-1)");
+      return;
+    }
+    setBulkApproveReason("");
+    setBulkApproveError("");
+    setBulkApproveModalOpen(true);
+  }, [currentBom, isDrawingApproved, showToast]);
+
+  // Confirm bulk approval with mandatory reason check
+  const handleConfirmBulkApprove = () => {
+    const trimmed = bulkApproveReason.trim();
+    if (!trimmed) {
+      setBulkApproveError("A mandatory reason is required to bulk approve all line items.");
+      return;
+    }
+
+    if (!currentBom || !currentBom.items) return;
+
+    const updatedItems = currentBom.items.map((it) => ({
+      ...it,
+      status: "Approved",
+      remarks: it.remarks
+        ? `${it.remarks} | [Approved]: ${trimmed}`
+        : `[Approved]: ${trimmed}`,
+    }));
+
+    const updatedBom: BOM = {
+      ...currentBom,
+      items: updatedItems,
+      status: currentBom.status === "Pending" ? "In Preparation" : currentBom.status,
+    };
+
+    setCurrentBom(updatedBom);
+    currentBomRef.current = updatedBom;
+    if (typeof window !== "undefined") {
+      localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(updatedBom));
+    }
+
+    recordItemLog({
+      itemId: currentBom.id || "bom-header",
+      itemNumber: 0,
+      itemLabel: `BOM #${currentBom.bom_number}`,
+      action: "UPDATED",
+      reason: trimmed,
+      details: `Bulk approved all ${updatedItems.length} BOM line items for STORE routing. Reason: "${trimmed}"`,
+    });
+
+    showToast("success", `All ${updatedItems.length} items marked as Approved!`);
+
+    const payloadItems = updatedItems.map((it, idx) => ({
+      item_number: idx + 1,
+      part_number: it.part_number,
+      component_description: it.component_description || it.description || "",
+      description: it.component_description || it.description || "",
+      material_id: it.material_id,
+      grade: it.grade || "",
+      size: it.size || "",
+      required_quantity: Number(it.required_quantity) || 1,
+      unit: it.unit || "NOS",
+      available_stock: Number(it.available_stock) || 0,
+      status: "Approved",
+      remarks: it.remarks || "",
+    }));
+
+    if (currentBom.id) {
+      api
+        .put(`/bom/${currentBom.id}`, {
+          remarks: currentBom.remarks || "",
+          items: payloadItems,
+        })
+        .then((res) => {
+          if (res.data?.data) {
+            const serverUpdated = {
+              ...res.data.data,
+              items: normalizeBomItems(res.data.data.items || []),
+            };
+            currentBomRef.current = serverUpdated;
+            if (typeof window !== "undefined") {
+              localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(serverUpdated));
+            }
+          }
+        })
+        .catch((e) => console.warn("Bulk approve sync warning:", e));
+    }
+
+    setBulkApproveModalOpen(false);
+  };
+
   const defaultColDef = useMemo<ColDef>(
     () => ({
       sortable: true,
@@ -1259,188 +1608,208 @@ export default function BOMPage() {
 
   const columnDefs = useMemo<ColDef<BOMItem>[]>(
     () => [
+      // 1. SR NO.
       {
-        headerName: "Item #",
-        field: "item_number",
-        width: 85,
+        headerName: "SR NO.",
+        width: 75,
         pinned: "left",
-        cellClass: "font-mono text-zinc-400 font-semibold flex items-center justify-center",
         headerClass: "text-center",
+        cellClass: "font-mono text-zinc-400 font-bold flex items-center justify-center text-xs",
+        valueGetter: (params) => (params.node?.rowIndex ?? 0) + 1,
       },
+      // 2. SALES ORDER NO
       {
-        headerName: "Component Description",
-        field: "component_description",
-        minWidth: 200,
-        flex: 2,
-        cellClass: "font-semibold text-zinc-100 flex items-center",
-        valueGetter: (params) => params.data?.component_description || params.data?.description || "—",
-      },
-      {
-        headerName: "Part Number",
-        field: "part_number",
-        width: 140,
-        cellRenderer: (params: any) => (
-          <span className="font-mono font-medium text-amber-400 flex items-center h-full">
-            {params.value || "—"}
+        headerName: "SALES ORDER NO",
+        width: 145,
+        pinned: "left",
+        cellRenderer: () => (
+          <span className="font-mono font-bold text-sky-400 text-xs flex items-center h-full">
+            {selectedOrder?.order_number || "—"}
           </span>
         ),
       },
+      // 3. SO DATE (Sales Order Date)
       {
-        headerName: "Material",
+        headerName: "SO DATE",
+        width: 130,
+        cellRenderer: () => (
+          <div className="flex items-center gap-1.5 h-full font-mono text-xs text-zinc-300">
+            <Calendar className="w-3.5 h-3.5 text-emerald-400/80 shrink-0" />
+            <span>{formatDate(selectedOrder?.order_date || selectedOrder?.created_at)}</span>
+          </div>
+        ),
+      },
+      // 4. DRAWING NUMBER
+      {
+        headerName: "DRAWING NUMBER",
+        width: 170,
+        cellRenderer: () => (
+          <div className="flex items-center gap-1.5 h-full font-mono text-xs text-violet-400 font-bold">
+            <Layers className="w-3.5 h-3.5 text-violet-400/80 shrink-0" />
+            <span>{selectedDrawing?.drawing_number || "—"}</span>
+            {selectedDrawing?.current_revision && (
+              <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-violet-950/60 text-violet-300 border border-violet-800/40">
+                {selectedDrawing.current_revision}
+              </span>
+            )}
+          </div>
+        ),
+      },
+      // 5. ITEM NAME
+      {
+        headerName: "ITEM NAME",
+        field: "component_description",
+        minWidth: 220,
+        flex: 2,
+        cellClass: "font-semibold text-zinc-100 flex items-center text-xs",
+        valueGetter: (params) => params.data?.component_description || params.data?.description || "—",
+      },
+      // 6. ITEM MOC (Material of Construction)
+      {
+        headerName: "ITEM MOC",
         field: "material_name",
         minWidth: 170,
         flex: 1.5,
         cellRenderer: (params: any) => {
           const item = params.data;
           if (!item) return null;
+          const mocText = [item.material_name, item.grade].filter(Boolean).join(" - ") || item.material_code || "—";
           return (
             <div className="flex flex-col justify-center leading-tight py-1">
-              <span className="font-semibold text-zinc-200 truncate">
-                {item.material_name || "Custom Material"}
+              <span className="font-semibold text-zinc-200 text-xs truncate">
+                {mocText}
               </span>
-              {item.material_code && (
-                <span className="font-mono text-[10px] text-zinc-500 truncate">{item.material_code}</span>
+              {item.material_code && item.material_name && (
+                <span className="font-mono text-[10px] text-zinc-400 truncate">{item.material_code}</span>
               )}
             </div>
           );
         },
       },
+      // 7. PART NUMBER
       {
-        headerName: "Grade",
-        field: "grade",
-        width: 110,
-        cellRenderer: (params: any) =>
-          params.value ? (
-            <div className="flex items-center h-full">
-              <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono text-[11px] border border-zinc-700/60">
-                {params.value}
-              </span>
-            </div>
-          ) : (
-            <span className="text-zinc-500 flex items-center h-full">—</span>
-          ),
+        headerName: "PART NUMBER",
+        field: "part_number",
+        width: 135,
+        cellRenderer: (params: any) => (
+          <span className="font-mono font-medium text-amber-400 text-xs flex items-center h-full">
+            {params.value || "—"}
+          </span>
+        ),
       },
+      // 8. REQUIRED QTY
       {
-        headerName: "Size",
-        field: "size",
-        width: 110,
-        cellClass: "text-zinc-300 font-medium flex items-center",
+        headerName: "REQUIRED QTY",
+        field: "required_quantity",
+        width: 130,
+        headerClass: "text-right",
+        cellClass: "font-mono font-bold text-zinc-100 flex items-center justify-end text-xs pr-3",
+        valueGetter: (params) => Number(params.data?.required_quantity ?? (params.data as any)?.quantity ?? 0),
+        cellRenderer: (params: any) => {
+          const qty = params.value ?? 0;
+          const unit = params.data?.unit || "NOS";
+          return (
+            <span>
+              {qty} <span className="text-[10px] text-zinc-400 font-normal">{unit}</span>
+            </span>
+          );
+        },
+      },
+      // 9. STOCK AVAILABLE QTY
+      {
+        headerName: "STOCK AVAILABLE QTY",
+        field: "available_stock",
+        width: 175,
+        headerClass: "text-right",
+        cellRenderer: (params: any) => {
+          const avail = Number(params.data?.available_stock ?? params.data?.on_hand ?? 0);
+          const req = Number(params.data?.required_quantity ?? (params.data as any)?.quantity ?? 0);
+          const isShortage = avail < req;
+          const unit = params.data?.unit || "NOS";
+          return (
+            <div className="flex items-center justify-end gap-1.5 h-full font-mono text-xs pr-3">
+              <span className={isShortage ? "text-amber-400 font-bold" : "text-emerald-400 font-bold"}>
+                {avail}
+              </span>
+              <span className="text-[10px] text-zinc-400 font-normal">{unit}</span>
+              {isShortage && (
+                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-950/60 text-amber-400 border border-amber-800/40">
+                  Short {req - avail}
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      // 10. REMARK
+      {
+        headerName: "REMARK",
+        field: "remarks",
+        minWidth: 140,
+        flex: 1,
+        cellClass: "text-zinc-400 text-xs truncate flex items-center",
         valueFormatter: (params) => params.value || "—",
       },
+      // 11. ITEM APPROVAL
       {
-        headerName: "Req. Qty",
-        field: "required_quantity",
-        width: 105,
-        type: "numericColumn",
-        cellClass: "font-bold text-zinc-100 flex items-center justify-end",
-      },
-      {
-        headerName: "Unit",
-        field: "unit",
-        width: 85,
-        cellClass: "font-mono text-zinc-400 flex items-center justify-center",
-        headerClass: "text-center",
-        valueFormatter: (params) => params.value || "NOS",
-      },
-      {
-        headerName: "Available Stock",
-        field: "available_stock",
-        width: 145,
+        headerName: "ITEM APPROVAL",
+        field: "status",
+        width: 175,
         headerClass: "text-center",
         cellRenderer: (params: any) => {
           const item = params.data;
           if (!item) return null;
-          const val = item.available_stock ?? 0;
-          const disabled = !isDrawingApproved || currentBom?.status === "Completed";
+          const status = item.status || "Pending";
+          const isLocked = !isDrawingApproved || currentBom?.status === "Approved";
+
           return (
-            <div className="flex items-center justify-center h-full py-1">
-              <input
-                type="number"
-                min="0"
-                step="any"
-                disabled={disabled}
-                value={val}
+            <div className="flex items-center justify-center gap-1.5 h-full py-1">
+              <select
+                disabled={isLocked}
+                value={status}
                 onChange={(e) => {
-                  const num = parseFloat(e.target.value);
-                  handleTableAvailableStockChange(item, isNaN(num) ? 0 : num);
+                  e.stopPropagation();
+                  handleItemStatusChange(item, e.target.value);
                 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-20 px-2 py-1 text-center font-mono font-bold text-xs rounded-lg bg-zinc-900 border border-zinc-700/80 text-amber-300 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
-                title="Edit Available Stock (Admin Override)"
-              />
-            </div>
-          );
-        },
-      },
-      {
-        headerName: "Shortage Qty",
-        field: "shortage",
-        width: 120,
-        type: "numericColumn",
-        cellRenderer: (params: any) => {
-          const item = params.data;
-          const shortage = Number(item?.shortage) || 0;
-          return (
-            <div className="flex items-center justify-end h-full">
-              {shortage > 0 ? (
-                <span className="font-mono font-bold text-rose-400">+{shortage}</span>
-              ) : (
-                <span className="font-mono font-bold text-emerald-400">0</span>
+                className={`text-[11px] font-bold px-2 py-1 rounded-lg border focus:outline-none transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                  status === "Approved"
+                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                    : status === "In Preparation"
+                    ? "bg-blue-500/20 text-blue-300 border-blue-500/40"
+                    : status === "Rejected"
+                    ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                    : "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                }`}
+                title="Change item approval status (Logs automatically recorded)"
+              >
+                <option value="Pending" className="bg-zinc-900 text-amber-300">⏳ Pending</option>
+                <option value="In Preparation" className="bg-zinc-900 text-blue-300">⚙️ In Preparation</option>
+                <option value="Approved" className="bg-zinc-900 text-emerald-300">✓ Approved</option>
+                <option value="Rejected" className="bg-zinc-900 text-rose-300">✕ Rejected</option>
+              </select>
+
+              {status !== "Approved" && !isLocked && (
+                <button
+                  type="button"
+                  title="Quick Approve this item"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleItemStatusChange(item, "Approved");
+                  }}
+                  className="p-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white border border-emerald-500/40 transition-colors shadow-sm cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
               )}
             </div>
           );
         },
       },
+      // 12. ACTIONS
       {
-        headerName: "Store Status",
-        field: "availability_status",
-        width: 150,
-        cellClass: "flex items-center justify-center",
-        headerClass: "text-center",
-        cellRenderer: (params: any) => {
-          const item = params.data;
-          const avail = Number(item?.available_stock) || 0;
-          const shortage = Number(item?.shortage) || 0;
-
-          if (shortage > 0) {
-            if (avail > 0) {
-              return (
-                <div className="flex items-center justify-center h-full">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                    PARTIAL ({shortage} SHORT)
-                  </span>
-                </div>
-              );
-            }
-            return (
-              <div className="flex items-center justify-center h-full">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
-                  SHORTAGE ({item?.required_quantity ?? shortage})
-                </span>
-              </div>
-            );
-          }
-
-          return (
-            <div className="flex items-center justify-center h-full">
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                AVAILABLE
-              </span>
-            </div>
-          );
-        },
-      },
-      {
-        headerName: "Remarks",
-        field: "remarks",
-        minWidth: 130,
-        flex: 1,
-        cellClass: "text-zinc-400 text-[11px] truncate flex items-center",
-        valueFormatter: (params) => params.value || "—",
-      },
-      {
-        headerName: "Actions",
-        width: 90,
+        headerName: "ACTIONS",
+        width: 85,
         pinned: "right",
         cellClass: "flex items-center justify-center overflow-visible",
         headerClass: "text-center",
@@ -1449,7 +1818,7 @@ export default function BOMPage() {
         cellRenderer: (params: any) => {
           const idx = params.node?.rowIndex;
           const item = params.data;
-          const disabled = !isDrawingApproved || currentBom?.status === "Completed";
+          const disabled = !isDrawingApproved || currentBom?.status === "Completed" || currentBom?.status === "Approved";
           return (
             <ItemActionCell
               item={item}
@@ -1463,7 +1832,17 @@ export default function BOMPage() {
         },
       },
     ],
-    [isDrawingApproved, currentBom?.status, handleOpenEditItem, handleOpenDeleteConfirm, handleOpenItemLogs, handleTableAvailableStockChange]
+    [
+      isDrawingApproved,
+      currentBom?.status,
+      selectedOrder,
+      selectedDrawing,
+      handleOpenEditItem,
+      handleOpenDeleteConfirm,
+      handleOpenItemLogs,
+      handleTableAvailableStockChange,
+      handleItemStatusChange,
+    ]
   );
 
   // Save BOM to Backend
@@ -1487,6 +1866,7 @@ export default function BOMPage() {
         required_quantity: Number(it.required_quantity) || 1,
         unit: it.unit || "NOS",
         available_stock: Number(it.available_stock) || 0,
+        status: it.status || "Pending",
         remarks: it.remarks || "",
       }));
 
@@ -1571,6 +1951,11 @@ export default function BOMPage() {
       return;
     }
 
+    if (approvedItemsCount === 0) {
+      showToast("error", "No line items are marked as Approved! Please approve items before routing to STORE.");
+      return;
+    }
+
     setCompletingBom(true);
     try {
       const res = await api.post(`/bom/${currentBom.id}/complete`);
@@ -1594,6 +1979,42 @@ export default function BOMPage() {
     }
   };
 
+  // Formally Approve BOM (BR lifecycle: Pending -> In Preparation -> Completed -> Approved)
+  const handleApproveBOM = async () => {
+    if (!currentBom?.id) {
+      showToast("error", "No saved BOM found to approve.");
+      return;
+    }
+
+    setApprovingBom(true);
+    try {
+      const res = await api.post(`/bom/${currentBom.id}/approve`);
+      const normalized = {
+        ...res.data.data,
+        items: normalizeBomItems(res.data.data?.items || []),
+      };
+      setCurrentBom(normalized);
+      if (typeof window !== "undefined") {
+        localStorage.setItem(`crm_bom_${selectedOrderId}`, JSON.stringify(normalized));
+      }
+      recordItemLog({
+        itemId: currentBom.id,
+        partNumber: currentBom.bom_number,
+        itemNumber: 0,
+        itemLabel: `BOM #${currentBom.bom_number}`,
+        action: "UPDATED",
+        details: "BOM formally APPROVED.",
+      });
+      showToast("success", "BOM approved successfully!");
+      loadInitialData();
+    } catch (err: any) {
+      const msg = err.response?.data?.error?.message || err.response?.data?.detail || "Failed to approve BOM";
+      showToast("error", msg);
+    } finally {
+      setApprovingBom(false);
+    }
+  };
+
   // Export CSV
   const handleExportCSV = () => {
     if (!currentBom?.items || currentBom.items.length === 0) {
@@ -1602,40 +2023,33 @@ export default function BOMPage() {
     }
 
     const headers = [
-      "Item No",
-      "Sales Order No",
-      "Drawing No",
-      "BOM No",
-      "Component Description",
-      "Part Number",
-      "Material Code",
-      "Material Name",
-      "Material Grade",
-      "Size",
-      "Quantity Required",
-      "Unit",
-      "Available Stock",
-      "Shortage Quantity",
-      "Remarks",
+      "SR NO.",
+      "SALES ORDER NO",
+      "SO DATE",
+      "DRAWING NUMBER",
+      "ITEM NAME",
+      "ITEM MOC",
+      "PART NUMBER",
+      "REQUIRED QTY",
+      "STOCK AVAILABLE QTY",
+      "REMARK",
     ];
 
-    const rows = currentBom.items.map((it) => [
-      it.item_number,
-      `"${selectedOrder?.order_number || ""}"`,
-      `"${selectedDrawing?.drawing_number || ""}"`,
-      `"${currentBom.bom_number}"`,
-      `"${it.component_description || ""}"`,
-      `"${it.part_number || ""}"`,
-      `"${it.material_code || ""}"`,
-      `"${it.material_name || ""}"`,
-      `"${it.grade || ""}"`,
-      `"${it.size || ""}"`,
-      it.required_quantity,
-      `"${it.unit || "NOS"}"`,
-      it.available_stock || 0,
-      it.shortage || 0,
-      `"${it.remarks || ""}"`,
-    ]);
+    const rows = currentBom.items.map((it, idx) => {
+      const mocText = [it.material_name, it.grade].filter(Boolean).join(" - ") || it.material_code || "";
+      return [
+        idx + 1,
+        `"${selectedOrder?.order_number || ""}"`,
+        `"${formatDate(selectedOrder?.order_date || selectedOrder?.created_at)}"`,
+        `"${selectedDrawing?.drawing_number || ""}"`,
+        `"${it.component_description || it.description || ""}"`,
+        `"${mocText}"`,
+        `"${it.part_number || ""}"`,
+        it.required_quantity,
+        it.available_stock || 0,
+        `"${it.remarks || ""}"`,
+      ];
+    });
 
     const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
     const encodedUri = encodeURI(csvContent);
@@ -1733,7 +2147,7 @@ export default function BOMPage() {
 
           <button
             onClick={handleSaveBom}
-            disabled={savingBom || !isDrawingApproved}
+            disabled={savingBom || !isDrawingApproved || currentBom?.status === "Completed" || currentBom?.status === "Approved"}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition-colors shadow-lg shadow-violet-600/20 disabled:opacity-40"
           >
             {savingBom ? "Saving..." : "Save BOM Draft"}
@@ -1746,13 +2160,30 @@ export default function BOMPage() {
               !isDrawingApproved ||
               !currentBom?.items ||
               currentBom.items.length === 0 ||
-              currentBom.status === "Completed"
+              currentBom?.status === "Completed" ||
+              currentBom?.status === "Approved"
             }
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors shadow-lg shadow-emerald-600/25 disabled:opacity-40"
           >
             <CheckCircle2 className="w-4 h-4" />
-            {currentBom?.status === "Completed" ? "BOM Completed (Sent to STORE)" : "Complete BOM & Send to STORE"}
+            {currentBom?.status === "Approved"
+              ? "BOM Approved"
+              : currentBom?.status === "Completed"
+              ? "BOM Completed (Sent to STORE)"
+              : "Complete BOM & Send to STORE"}
           </button>
+
+          {currentBom?.status === "Completed" && (
+            <button
+              onClick={handleApproveBOM}
+              disabled={approvingBom}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition-colors shadow-lg shadow-purple-600/25 disabled:opacity-40"
+              title="Formally approve this completed BOM"
+            >
+              <ShieldCheck className="w-4 h-4 text-purple-200" />
+              {approvingBom ? "Approving..." : "Approve BOM"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -1775,6 +2206,11 @@ export default function BOMPage() {
           </select>
         </div>
         <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400">
+          <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 font-mono">
+            <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>SO Date:</span>
+            <strong className="text-emerald-400 font-bold">{formatDate(selectedOrder?.order_date || selectedOrder?.created_at)}</strong>
+          </span>
           <span>Customer: <strong className="text-zinc-200">{selectedOrder?.customer_name || "N/A"}</strong></span>
           <span>Qty: <strong className="text-zinc-200">{selectedOrder?.quantity || 1}</strong></span>
           {selectedDrawing?.drawing_number && (
@@ -1782,6 +2218,144 @@ export default function BOMPage() {
               Drawing: <strong className="text-amber-400">{selectedDrawing.drawing_number}</strong> ({selectedDrawing.current_revision || "Rev A"})
             </span>
           )}
+        </div>
+      </div>
+
+      {/* BOM Status & Lifecycle Stepper (Pending -> In Preparation -> Completed -> Approved) */}
+      <div className="p-4 rounded-2xl bg-zinc-950/90 border border-zinc-800/80 shadow-xl space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800/60 pb-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-500">BOM Reference & SLA</span>
+              <div className="flex items-center gap-2.5 mt-0.5">
+                <span className="font-mono font-bold text-sm text-amber-400">
+                  {currentBom?.bom_number || `BOM-${selectedOrder?.order_number || "NEW"}`}
+                </span>
+                <span className="text-zinc-600">•</span>
+                <span className="text-xs text-zinc-400 flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-emerald-400" />
+                  Target SLA: <strong className="text-emerald-400">1 Day</strong> (BOM Department)
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-zinc-400 font-medium">BOM Status:</span>
+            {(() => {
+              const st = (currentBom?.status || "Pending").trim().toLowerCase();
+              if (st === "approved") {
+                return (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-purple-500/15 border border-purple-500/30 text-purple-300 shadow-sm">
+                    <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
+                    Approved
+                  </span>
+                );
+              }
+              if (st === "completed") {
+                return (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 shadow-sm">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                    Completed (Sent to STORE)
+                  </span>
+                );
+              }
+              if (st === "in preparation") {
+                return (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-500/15 border border-blue-500/30 text-blue-300 shadow-sm">
+                    <Clock className="w-3.5 h-3.5 text-blue-400" />
+                    In Preparation
+                  </span>
+                );
+              }
+              return (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/15 border border-amber-500/30 text-amber-300 shadow-sm">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                  Pending
+                </span>
+              );
+            })()}
+          </div>
+        </div>
+
+        {/* 4-Step Visual Stepper */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+          {(() => {
+            const rawStatus = (currentBom?.status || "Pending").trim().toLowerCase();
+            const steps = [
+              {
+                id: "Pending",
+                label: "Pending",
+                desc: "Task auto-created on Drawing Approval",
+                active: rawStatus === "pending",
+                done: rawStatus === "in preparation" || rawStatus === "completed" || rawStatus === "approved",
+              },
+              {
+                id: "In Preparation",
+                label: "In Preparation",
+                desc: "Adding line items & store stock check",
+                active: rawStatus === "in preparation",
+                done: rawStatus === "completed" || rawStatus === "approved",
+              },
+              {
+                id: "Completed",
+                label: "Completed",
+                desc: "Auto-routed to STORE for material allocation",
+                active: rawStatus === "completed",
+                done: rawStatus === "approved",
+              },
+              {
+                id: "Approved",
+                label: "Approved",
+                desc: "Final engineering & planning sign-off",
+                active: rawStatus === "approved",
+                done: rawStatus === "approved",
+              },
+            ];
+
+            return steps.map((s, idx) => {
+              const isCurrent = s.active;
+              const isPassed = s.done && !isCurrent;
+
+              return (
+                <div
+                  key={s.id}
+                  className={`p-3 rounded-xl border transition-all ${
+                    isCurrent
+                      ? "bg-amber-500/10 border-amber-500/40 text-amber-200 shadow-md ring-1 ring-amber-500/20"
+                      : isPassed
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                      : "bg-zinc-900/40 border-zinc-800 text-zinc-500"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5">
+                      {isPassed ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <span
+                          className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono font-bold ${
+                            isCurrent
+                              ? "bg-amber-500 text-zinc-950"
+                              : "bg-zinc-800 text-zinc-400"
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                      )}
+                      {s.label}
+                    </span>
+                    {isCurrent && (
+                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-amber-500/20 text-amber-300">
+                        Current
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-zinc-400 leading-tight">{s.desc}</p>
+                </div>
+              );
+            });
+          })()}
         </div>
       </div>
 
@@ -1849,12 +2423,22 @@ export default function BOMPage() {
         </div>
       )}
 
-      {/* KPI Stat Metrics (3 Clean Metric Cards) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* KPI Stat Metrics (4 Clean Metric Cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-4 rounded-2xl bg-zinc-950/60 border border-zinc-800/80 shadow-md">
           <div className="text-[11px] text-zinc-400 uppercase tracking-wider font-semibold">Total Line Items</div>
           <div className="text-2xl font-bold text-zinc-100 mt-1">{totalItems}</div>
           <div className="text-[11px] text-zinc-500 mt-0.5">Components & raw materials</div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-zinc-950/60 border border-zinc-800/80 shadow-md">
+          <div className="text-[11px] text-purple-400 uppercase tracking-wider font-semibold">Approved for Store</div>
+          <div className="text-2xl font-bold text-purple-300 mt-1">
+            {approvedItemsCount} <span className="text-xs text-zinc-500 font-normal">/ {totalItems}</span>
+          </div>
+          <div className="text-[11px] text-zinc-500 mt-0.5">
+            {pendingItemsCount > 0 ? `${pendingItemsCount} pending approval` : "All items approved"}
+          </div>
         </div>
 
         <div className="p-4 rounded-2xl bg-zinc-950/60 border border-zinc-800/80 shadow-md">
@@ -1880,9 +2464,14 @@ export default function BOMPage() {
             <h3 className="text-sm font-bold text-zinc-100 flex items-center gap-2">
               <PackageCheck className="w-4 h-4 text-amber-400" />
               Bill of Materials Line Items ({totalItems})
+              {approvedItemsCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  {approvedItemsCount} Approved for STORE
+                </span>
+              )}
             </h3>
             <p className="text-[11px] text-zinc-400 mt-0.5">
-              Exact specification fields: Material, Grade, Size, Unit from master dropdowns. Shortage is auto-calculated.
+              Approve line items individually or in bulk. Only approved items will be routed to STORE Department.
             </p>
           </div>
 
@@ -1895,7 +2484,7 @@ export default function BOMPage() {
                 placeholder="Search description, part #, grade..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 pr-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700/60 text-zinc-200 text-xs focus:outline-none focus:border-amber-500 w-56"
+                className="pl-8 pr-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700/60 text-zinc-200 text-xs focus:outline-none focus:border-amber-500 w-52"
               />
             </div>
 
@@ -1903,25 +2492,40 @@ export default function BOMPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700/60 text-zinc-200 text-xs focus:outline-none focus:border-amber-500"
+              className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700/60 text-zinc-200 text-xs focus:outline-none focus:border-amber-500 font-medium"
             >
-              <option value="ALL">All Items</option>
-              <option value="SHORTAGE">Shortages Only</option>
-              <option value="AVAILABLE">Available Only</option>
+              <option value="ALL">All Items ({totalItems})</option>
+              <option value="APPROVED">✓ Approved Only ({approvedItemsCount})</option>
+              <option value="PENDING_APPROVAL">⏳ Pending Approval ({pendingItemsCount})</option>
+              <option value="SHORTAGE">⚠️ Shortages Only ({shortageItems.length})</option>
+              <option value="AVAILABLE">📦 Available Only ({availableItemsCount})</option>
             </select>
+
+            {/* Bulk Approve All Items Button */}
+            {totalItems > 0 && pendingItemsCount > 0 && (
+              <button
+                type="button"
+                onClick={handleOpenBulkApproveModal}
+                disabled={!isDrawingApproved || currentBom?.status === "Approved"}
+                title="Approve all pending line items for Store routing"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/40 text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Check className="w-3.5 h-3.5" /> Approve All ({pendingItemsCount})
+              </button>
+            )}
 
             {/* Add Line Item Button */}
             <button
               onClick={handleOpenAddItem}
-              disabled={!isDrawingApproved || currentBom?.status === "Completed"}
+              disabled={!isDrawingApproved || currentBom?.status === "Completed" || currentBom?.status === "Approved"}
               title={
                 !isDrawingApproved
                   ? `Locked — select a sales order with an approved drawing${selectedOrder ? ` (currently: ${selectedOrder.order_number})` : ""}`
-                  : currentBom?.status === "Completed"
-                    ? "BOM is completed — no further edits allowed"
+                  : currentBom?.status === "Completed" || currentBom?.status === "Approved"
+                    ? "BOM is finalized — no further edits allowed"
                     : "Add a new line item"
               }
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white font-bold text-xs transition-colors shadow-md shadow-amber-600/25"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white font-bold text-xs transition-colors shadow-md shadow-amber-600/25 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" /> Add Line Item
             </button>
@@ -2164,6 +2768,21 @@ export default function BOMPage() {
             </div>
           </div>
 
+          {/* Item Approval Status */}
+          <div>
+            <label className="text-zinc-400 font-semibold block mb-1">Item Approval Status</label>
+            <select
+              value={formItem.status || "Pending"}
+              onChange={(e) => setFormItem({ ...formItem, status: e.target.value })}
+              className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700/70 text-zinc-100 focus:outline-none focus:border-amber-500 font-semibold"
+            >
+              <option value="Pending">⏳ Pending Approval</option>
+              <option value="In Preparation">⚙️ In Preparation</option>
+              <option value="Approved">✓ Approved (Ready to Route to STORE)</option>
+              <option value="Rejected">✕ Rejected</option>
+            </select>
+          </div>
+
           {/* Remarks */}
           <div>
             <label className="text-zinc-400 font-semibold block mb-1">Remarks / Technical Specifications</label>
@@ -2314,6 +2933,14 @@ export default function BOMPage() {
                   <p className="text-[11px] text-zinc-400 font-mono bg-zinc-950/40 p-2 rounded-lg border border-zinc-800/50">
                     {log.details}
                   </p>
+                  {log.reason && (
+                    <div className="flex items-start gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200">
+                      <span className="font-bold text-[10px] uppercase tracking-wider text-amber-400">
+                        Reason:
+                      </span>
+                      <span className="italic font-medium">{log.reason}</span>
+                    </div>
+                  )}
                 </div>
               ))
             )}
@@ -2329,6 +2956,172 @@ export default function BOMPage() {
               className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold text-xs cursor-pointer"
             >
               Close
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* MANDATORY APPROVAL / REJECTION REASON MODAL */}
+      <Modal
+        isOpen={statusDecisionTarget !== null}
+        onClose={() => setStatusDecisionTarget(null)}
+        title={
+          statusDecisionTarget?.targetStatus === "Approved"
+            ? "Approve Line Item (Reason Required)"
+            : "Reject Line Item (Reason Required)"
+        }
+        description="A mandatory justification is required and will be permanently recorded in the activity audit logs."
+        maxWidth="md"
+      >
+        <div className="space-y-4 text-xs">
+          {statusDecisionTarget && (
+            <div
+              className={`p-3.5 rounded-xl border space-y-1.5 ${
+                statusDecisionTarget.targetStatus === "Approved"
+                  ? "bg-emerald-950/20 border-emerald-500/30 text-emerald-300"
+                  : "bg-rose-950/20 border-rose-500/30 text-rose-300"
+              }`}
+            >
+              <div className="flex items-center gap-2 font-bold text-white">
+                {statusDecisionTarget.targetStatus === "Approved" ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-400" />
+                )}
+                <span>
+                  {statusDecisionTarget.targetStatus === "Approved" ? "Approving" : "Rejecting"}{" "}
+                  {itemLabelFor(statusDecisionTarget.item)}
+                </span>
+              </div>
+              <div className="text-[11px] text-zinc-300 space-y-0.5 pt-1">
+                <p>
+                  Quantity: <strong className="font-mono text-zinc-100">{statusDecisionTarget.item.required_quantity} {statusDecisionTarget.item.unit || "NOS"}</strong>
+                  {statusDecisionTarget.item.grade ? ` • Grade: ${statusDecisionTarget.item.grade}` : ""}
+                  {statusDecisionTarget.item.size ? ` • Size: ${statusDecisionTarget.item.size}` : ""}
+                </p>
+                <p>
+                  Store Stock: <strong className="font-mono text-zinc-100">{statusDecisionTarget.item.available_stock || 0}</strong> •
+                  Shortage: <strong className="font-mono text-zinc-100">{statusDecisionTarget.item.shortage || 0}</strong>
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="text-zinc-200 font-bold block mb-1">
+              Reason / Justification <span className="text-rose-400">*</span>
+            </label>
+            <textarea
+              rows={3}
+              autoFocus
+              value={statusDecisionReason}
+              onChange={(e) => {
+                setStatusDecisionReason(e.target.value);
+                if (statusDecisionError) setStatusDecisionError("");
+              }}
+              placeholder={
+                statusDecisionTarget?.targetStatus === "Approved"
+                  ? "e.g. Dimensions and raw material grade verified against drawing Rev B. Ready for store allocation."
+                  : "e.g. Material grade mismatch; 316L required instead of 304."
+              }
+              className={`w-full px-3 py-2 rounded-xl bg-zinc-900 border text-zinc-100 text-xs focus:outline-none ${
+                statusDecisionError ? "border-rose-500 focus:border-rose-400" : "border-zinc-700/80 focus:border-amber-500"
+              }`}
+            />
+            {statusDecisionError && (
+              <p className="text-rose-400 text-[11px] mt-1 font-semibold flex items-center gap-1">
+                <AlertCircle className="w-3 h-3" /> {statusDecisionError}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
+            <button
+              type="button"
+              onClick={() => setStatusDecisionTarget(null)}
+              className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold text-xs cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmStatusDecision}
+              className={`px-4 py-2 rounded-xl text-white font-bold text-xs transition-colors shadow-md flex items-center gap-1.5 cursor-pointer ${
+                statusDecisionTarget?.targetStatus === "Approved"
+                  ? "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/30"
+                  : "bg-rose-600 hover:bg-rose-500 shadow-rose-600/30"
+              }`}
+            >
+              {statusDecisionTarget?.targetStatus === "Approved" ? (
+                <>
+                  <Check className="w-3.5 h-3.5" /> Confirm Approval
+                </>
+              ) : (
+                <>
+                  <X className="w-3.5 h-3.5" /> Confirm Rejection
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* BULK APPROVE MANDATORY REASON MODAL */}
+      <Modal
+        isOpen={bulkApproveModalOpen}
+        onClose={() => setBulkApproveModalOpen(false)}
+        title={`Bulk Approve Line Items (${pendingItemsCount} Items)`}
+        description="A mandatory justification is required to approve all remaining items and will be permanently recorded in the audit logs."
+        maxWidth="md"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="p-3.5 rounded-xl bg-purple-950/20 border border-purple-500/30 text-purple-200 space-y-1">
+            <p className="font-bold text-white flex items-center gap-1.5">
+              <Check className="w-4 h-4 text-purple-400" /> Approve All {pendingItemsCount} Remaining Items
+            </p>
+            <p className="text-[11px] text-zinc-400">
+              All line items currently marked as Pending or In Preparation will be updated to <strong>Approved</strong> and authorized for STORE routing.
+            </p>
+          </div>
+
+          <div>
+            <label className="text-zinc-200 font-bold block mb-1">
+              Bulk Approval Justification <span className="text-rose-400">*</span>
+            </label>
+            <textarea
+              rows={3}
+              autoFocus
+              value={bulkApproveReason}
+              onChange={(e) => {
+                setBulkApproveReason(e.target.value);
+                if (bulkApproveError) setBulkApproveError("");
+              }}
+              placeholder="e.g. All assembly raw materials reviewed and verified against customer-approved CAD drawing."
+              className={`w-full px-3 py-2 rounded-xl bg-zinc-900 border text-zinc-100 text-xs focus:outline-none ${
+                bulkApproveError ? "border-rose-500 focus:border-rose-400" : "border-zinc-700/80 focus:border-purple-500"
+              }`}
+            />
+            {bulkApproveError && (
+              <p className="text-rose-400 text-[11px] mt-1 font-semibold flex items-center gap-1">
+                <AlertCircle className="w-3 h-3" /> {bulkApproveError}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
+            <button
+              type="button"
+              onClick={() => setBulkApproveModalOpen(false)}
+              className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold text-xs cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmBulkApprove}
+              className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition-colors shadow-md shadow-purple-600/30 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" /> Confirm Bulk Approval
             </button>
           </div>
         </div>
@@ -2359,6 +3152,16 @@ export default function BOMPage() {
               <span className="font-bold text-zinc-100">{totalItems} Items</span>
             </div>
             <div className="flex items-center justify-between text-xs">
+              <span className="text-zinc-400">Approved for STORE:</span>
+              <span className="font-bold text-emerald-400">{approvedItemsCount} of {totalItems} Items</span>
+            </div>
+            {pendingItemsCount > 0 && (
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-amber-400">Pending Approval:</span>
+                <span className="font-bold text-amber-400">{pendingItemsCount} Items (Will not be routed)</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between text-xs">
               <span className="text-zinc-400">Stock Availability:</span>
               <span className={shortageItems.length > 0 ? "text-rose-400 font-bold" : "text-emerald-400 font-bold"}>
                 {shortageItems.length > 0
@@ -2368,15 +3171,45 @@ export default function BOMPage() {
             </div>
           </div>
 
+          {/* List of Approved items going to store */}
+          <div className="p-3.5 rounded-xl bg-zinc-900/60 border border-zinc-800 space-y-2">
+            <div className="flex items-center justify-between text-xs font-bold text-zinc-200">
+              <span className="flex items-center gap-1.5 text-emerald-400">
+                <Check className="w-3.5 h-3.5" /> Items to Route to STORE ({approvedItemsCount})
+              </span>
+              {pendingItemsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenBulkApproveModal}
+                  className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                >
+                  Approve Remaining ({pendingItemsCount})
+                </button>
+              )}
+            </div>
+            <div className="max-h-36 overflow-y-auto space-y-1 pr-1 font-mono text-[11px]">
+              {approvedItems.length === 0 ? (
+                <div className="text-rose-400 italic py-1">
+                  ⚠️ No items are marked "Approved" yet. Only approved items will be received by Store!
+                </div>
+              ) : (
+                approvedItems.map((item, idx) => (
+                  <div key={item.id || idx} className="flex items-center justify-between py-1 px-2 rounded bg-zinc-950/60 border border-zinc-800/60 text-zinc-300">
+                    <span className="truncate max-w-[220px]">#{item.item_number} {item.part_number || item.material_name}</span>
+                    <span className="text-emerald-400 font-bold">{item.required_quantity} {item.unit || "NOS"}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
           {/* Workflow Explanation */}
           <div className="p-3.5 rounded-xl bg-blue-950/30 border border-blue-500/30 text-blue-200 space-y-1.5">
             <div className="flex items-center gap-2 font-bold text-xs text-blue-300">
-              <Boxes className="w-4 h-4" /> Workflow Hand-off Details (BR-6)
+              <Boxes className="w-4 h-4" /> Store Hand-off Details (BR-6)
             </div>
             <p className="text-[11px] leading-relaxed">
-              Completing this BOM will mark the BOM task <strong>Completed</strong> and automatically route the sales order
-              to the <strong>STORE Department</strong>. A new Store Allocation task will be generated with a 1-day SLA target date,
-              and an automated notification will be dispatched to the Store department.
+              Completing this BOM will mark the BOM task <strong>Completed</strong> and automatically route <strong>only the {approvedItemsCount} approved line items</strong> to the <strong>STORE Department</strong> for Material Allocation (1-day SLA target date).
             </p>
           </div>
 
