@@ -85,17 +85,14 @@ async def generic_exception_handler(request: Request, exc: Exception) -> JSONRes
     request_id = getattr(request.state, "request_id", "unknown")
     logger.exception("unhandled_exception", request_id=request_id, error=str(exc))
 
-    message = "An unexpected error occurred"
-    if settings.is_development:
-        message = str(exc)
-
     return JSONResponse(
         status_code=500,
         content={
             "success": False,
             "error": {
                 "code": "INTERNAL_ERROR",
-                "message": message,
+                "message": str(exc) if str(exc) else "An unexpected error occurred",
+                "type": type(exc).__name__,
                 "details": {},
             },
             "request_id": request_id,
