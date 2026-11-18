@@ -69,7 +69,6 @@ export function Sidebar() {
           label: "Sales Orders",
           href: "/sales-orders",
           icon: ShoppingCart,
-          badge: 24,
         },
         {
           label: "Customer Registry",
@@ -90,15 +89,11 @@ export function Sidebar() {
           label: "BOM & Estimation",
           href: "/bom",
           icon: Layers,
-          badge: "4 alert",
-          badgeVariant: "warning",
         },
         {
           label: "Inventory / Stores",
           href: "/inventory",
           icon: Boxes,
-          badge: "Low stock",
-          badgeVariant: "danger",
         },
       ],
     },

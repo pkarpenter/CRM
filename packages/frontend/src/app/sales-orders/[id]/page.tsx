@@ -66,7 +66,7 @@ export default function SalesOrderDetailPage() {
 
   const [order, setOrder] = useState<SalesOrder>(() => {
     const found = MOCK_SALES_ORDERS.find((o) => o.id === id);
-    return found || MOCK_SALES_ORDERS[0];
+    return found || null as any;
   });
   const [loadingOrder, setLoadingOrder] = useState<boolean>(true);
 

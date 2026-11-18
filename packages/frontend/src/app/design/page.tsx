@@ -226,7 +226,7 @@ export default function DesignPage() {
         }
       } catch {}
     }
-    return MOCK_DRAWINGS[0];
+    return MOCK_DRAWINGS[0] || null;
   });
   const [salesOrders, setSalesOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);

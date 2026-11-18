@@ -417,7 +417,7 @@ export default function InventoryPage() {
 
   // Inward modal
   const [inwardModalOpen, setInwardModalOpen] = useState(false);
-  const [selectedMaterialId, setSelectedMaterialId] = useState(MOCK_STOCK[0].material_id);
+  const [selectedMaterialId, setSelectedMaterialId] = useState(MOCK_STOCK[0]?.material_id || "");
   const [inwardQty, setInwardQty] = useState(10);
   const [batchNo, setBatchNo] = useState("BATCH-2026-OCT-01");
 
