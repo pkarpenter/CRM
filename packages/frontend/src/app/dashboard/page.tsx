@@ -81,15 +81,19 @@ export default function DashboardPage() {
               list.map((o: any) => ({
                 id: o.id,
                 order_number: o.order_number,
+                customer_id: o.customer_id || "",
                 customer_name:
                   o.customer?.company_name || o.customer_name || "Unknown",
-                title: o.title,
-                status: o.status,
+                title: o.title || "",
+                status: o.status || "CONFIRMED",
                 priority: o.priority || "MEDIUM",
-                current_stage: o.current_stage || o.status,
-                original_delivery_date: o.original_delivery_date,
+                current_stage: o.current_stage || o.status || "DRAFT",
+                original_delivery_date: o.original_delivery_date || "",
                 total_amount: o.total_amount || 0,
+                quantity: o.quantity || 1,
                 revision_count: o.revision_count || 0,
+                created_at: o.created_at || new Date().toISOString(),
+                updated_at: o.updated_at || new Date().toISOString(),
               }))
             );
           }
@@ -101,14 +105,16 @@ export default function DashboardPage() {
             setTasks(
               tList.map((t: any) => ({
                 id: t.id,
-                title: t.title,
-                sales_order_id: t.sales_order_id,
+                title: t.title || "",
+                sales_order_id: t.sales_order_id || "",
                 sales_order_number:
                   t.sales_order_number || t.sales_order?.order_number || "-",
                 task_type: t.task_type || "TASK",
                 stage: t.stage || "-",
                 priority: t.priority || "MEDIUM",
                 status: t.status || "OPEN",
+                allowed_days: t.allowed_days || 0,
+                created_at: t.created_at || new Date().toISOString(),
                 assigned_to_name:
                   t.assigned_to?.full_name || t.assigned_to_name || "Unassigned",
                 hold_reason: t.hold_reason,
